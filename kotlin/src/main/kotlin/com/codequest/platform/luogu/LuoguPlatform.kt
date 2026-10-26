@@ -57,6 +57,9 @@ class LuoguPlatform(
             iconPath = null,
             supportedLanguages = LuoguLanguages.ALL,
             templateStyle = TemplateStyle.ACM,
+            // WP76:C3VK 反爬握手匿名可过,列表 problem/list(17838 题)+ 题面 problem/{pid}
+            // 两层匿名 200(2026-10-26 实测,握手细节见 LuoguApi.ensureCsrfToken)
+            anonymousBrowse = true,
         )
 
     // 显式委托(而非 `by` 委托):避免超类列表委托表达式在属性初始化前求值的顺序坑

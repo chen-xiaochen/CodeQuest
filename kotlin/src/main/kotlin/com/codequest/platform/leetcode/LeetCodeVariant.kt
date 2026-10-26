@@ -19,9 +19,19 @@ enum class LeetCodeVariant(
     val id: PlatformId,
     val domain: String,
     val displayName: String,
+    /** 匿名浏览声明(WP76,variant 驱动照 displayName 先例):列表+题面两层匿名实测均可取。 */
+    val anonymousBrowse: Boolean,
 ) {
-    LEETCODE(PlatformId("leetcode"), "leetcode.com", "LeetCode"),
-    LEETCODE_CN(PlatformId("leetcodecn"), "leetcode.cn", "力扣"),
+    /**
+     * COM 匿名两层 2026-10-26 实测均 200(problemsetQuestionListV2 4095 题 +
+     * questionData 完整题面),推翻 M3 checklist(2026-08-16)「列表 401」旧证——
+     * 当时为 V1 problemsetQuestionList 时代,该端点现已在 COM 下线;站点再收紧时
+     * 改本常量即可。
+     */
+    LEETCODE(PlatformId("leetcode"), "leetcode.com", "LeetCode", true),
+
+    /** CN 匿名两层实测 200(problemsetQuestionList + questionData,含 translatedContent)。 */
+    LEETCODE_CN(PlatformId("leetcodecn"), "leetcode.cn", "力扣", true),
     ;
 
     val isCn: Boolean

@@ -91,6 +91,7 @@ open class LeetCodePlatform(
             iconPath = null,
             supportedLanguages = LeetCodeLanguages.ALL,
             templateStyle = TemplateStyle.LEETCODE,
+            anonymousBrowse = variant.anonymousBrowse,
         )
 
     // 显式委托(而非 `by` 委托):避免超类列表委托表达式在属性初始化前求值的顺序坑

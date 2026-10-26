@@ -53,6 +53,9 @@ class HackerRankPlatform(
             iconPath = null,
             supportedLanguages = HackerRankLanguages.ALL,
             templateStyle = TemplateStyle.ACM,
+            // WP76:列表 rest/contests/master/tracks/.../challenges(442 题)+ 题目页
+            // initialData(body_html 完整题面)两层匿名 200(2026-10-26 实测)
+            anonymousBrowse = true,
         )
 
     // 显式委托(而非 `by` 委托):避免超类列表委托表达式在属性初始化前求值的顺序坑

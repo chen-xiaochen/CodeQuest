@@ -108,6 +108,10 @@ class ProblemApiHttpTest {
         assertTrue("failing" in ids)
         val leetcodeEntry = platforms.first { it.jsonObject["id"]!!.jsonPrimitive.content == "leetcode" }.jsonObject
         assertEquals("LeetCode", leetcodeEntry["displayName"]!!.jsonPrimitive.content)
+        // WP76:anonymousBrowse 透传(实测声明 leetcode=true;fake 未声明走缺省 false)
+        assertEquals(true, leetcodeEntry["anonymousBrowse"]!!.jsonPrimitive.content.toBoolean())
+        val failingEntry = platforms.first { it.jsonObject["id"]!!.jsonPrimitive.content == "failing" }.jsonObject
+        assertEquals(false, failingEntry["anonymousBrowse"]!!.jsonPrimitive.content.toBoolean())
     }
 
     // ------------------------------------------------------------------

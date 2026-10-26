@@ -154,6 +154,20 @@ class HackerRankPlatformTest {
                 "/api/platforms 应返回全部 6 平台",
             )
             assertEquals(6, idList.size)
+            // WP76:六平台 anonymousBrowse 声明透传(两层匿名实测,见 PlatformAnonymousBrowseTest)
+            val anonymousById = platforms.associate { it.jsonObject["id"]!!.jsonPrimitive.content to it.jsonObject["anonymousBrowse"]!!.jsonPrimitive.content }
+            assertEquals(
+                mapOf(
+                    "leetcode" to "true",
+                    "leetcodecn" to "true",
+                    "codeforces" to "true",
+                    "atcoder" to "true",
+                    "luogu" to "true",
+                    "hackerrank" to "true",
+                ),
+                anonymousById,
+                "六平台 anonymousBrowse 声明应与实测一致",
+            )
         } finally {
             server.stop()
             client.close()

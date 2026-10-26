@@ -72,7 +72,11 @@ class ProblemApi(
             PlatformsResponseDto(
                 platforms =
                     queryPlatforms().map { (platform, _) ->
-                        PlatformDto(id = platform.id.value, displayName = platform.info.displayName)
+                        PlatformDto(
+                            id = platform.id.value,
+                            displayName = platform.info.displayName,
+                            anonymousBrowse = platform.info.anonymousBrowse,
+                        )
                     },
             ),
         )
@@ -589,6 +593,8 @@ private data class PlatformsResponseDto(
 private data class PlatformDto(
     val id: String,
     val displayName: String,
+    /** WP76:匿名浏览声明透传(语义见 PlatformInfo.anonymousBrowse;前端门控翻转消费)。 */
+    val anonymousBrowse: Boolean = false,
 )
 
 @Serializable

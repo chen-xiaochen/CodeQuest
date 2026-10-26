@@ -27,7 +27,7 @@ interface OJPlatform {
     val info: PlatformInfo
 }
 
-/** 平台展示信息(WP17,YAGNI 最小集;WP44 增补模版风格声明)。 */
+/** 平台展示信息(WP17,YAGNI 最小集;WP44 增补模版风格声明;WP76 增补匿名浏览声明)。 */
 @Serializable
 data class PlatformInfo(
     val displayName: String,
@@ -37,6 +37,13 @@ data class PlatformInfo(
     val supportedLanguages: List<LanguageInfo> = emptyList(),
     /** 入口文件默认模版风格(WP44):LEETCODE=函数版、ACM=stdin/stdout 竞赛版。 */
     val templateStyle: TemplateStyle,
+    /**
+     * 匿名浏览能力(WP76):**题目列表与题面两层均匿名可取才为 true**(builder check Q3
+     * 语义,只匿名其一声明 false,避免「列表能开、点行题面 401 无登录入口」断头路径)。
+     * 六平台赋值依据 2026-10-26 curl 双层实测(结论详见 PlatformAnonymousBrowseTest);
+     * 站点行为变化时改声明即可,一处常量。
+     */
+    val anonymousBrowse: Boolean = false,
 )
 
 /**
