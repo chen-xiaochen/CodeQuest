@@ -569,21 +569,33 @@ onUnmounted(() => {
           >
             {{ startPending ? '准备中…' : '一键开刷' }}
           </button>
-          <!-- WP64:加入复习两态(未排期可点;已排期显示首个到期日并禁用,add 幂等) -->
+          <!-- WP64+WP79:加入复习两态图标钮(未排期可点;已排期角标+aria/title 承载首到期日并禁用,add 幂等) -->
           <button
             type="button"
-            class="statement-header__review"
+            class="statement-header__review statement-header__icon-btn"
+            :class="{ 'statement-header__review--on': reviewScheduledFor !== null }"
             :disabled="reviewAdding || reviewScheduledFor !== null"
-            :title="reviewScheduledFor !== null ? '已加入间隔复习计划' : '加入间隔复习计划(1,4,7,14,28,60 天)'"
+            :title="reviewScheduledFor !== null ? `已排期至 ${formatEpochDay(reviewScheduledFor)}` : '加入间隔复习计划(1,4,7,14,28,60 天)'"
+            :aria-label="reviewScheduledFor !== null ? `已排期至 ${formatEpochDay(reviewScheduledFor)}` : reviewAdding ? '加入复习中…' : '加入间隔复习计划'"
             @click="handleAddReview"
           >
-            {{
-              reviewScheduledFor !== null
-                ? `已排期至 ${formatEpochDay(reviewScheduledFor)}`
-                : reviewAdding
-                  ? '加入中…'
-                  : '加入复习'
-            }}
+            <svg
+              class="statement-header__icon"
+              viewBox="0 0 14 14"
+              width="12"
+              height="12"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <path
+                d="M2 4.5h8.4M8.4 2.5l2 2-2 2M12 9.5H3.6M5.6 7.5l-2 2 2 2"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.5"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
           </button>
           <!-- WP73:收藏星标两态(协议无收藏态字段,中性空心+本地记忆;乐观切换,失败回滚) -->
           <button
@@ -598,15 +610,41 @@ onUnmounted(() => {
             @click="toggleFavoriteStar"
           >{{ favorited ? '★' : '☆' }}</button>
           <span v-if="favError" class="statement-header__start-msg" role="alert">{{ favError }}</span>
-          <!-- WP73:题目提示(懒加载,点击才发请求;再点收起整个区块) -->
+          <!-- WP73+WP79:题目提示图标钮(懒加载,点击才发请求;再点收起整个区块) -->
           <button
             v-if="supportsHints"
             type="button"
-            class="statement-header__hints"
+            class="statement-header__hints statement-header__icon-btn"
             :class="{ 'statement-header__hints--open': hintsOpen }"
             title="查看题目提示(逐条展开)"
+            aria-label="查看题目提示"
+            :aria-expanded="hintsOpen"
             @click="toggleHints"
-          >提示</button>
+          >
+            <svg
+              class="statement-header__icon"
+              viewBox="0 0 14 14"
+              width="12"
+              height="12"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <path
+                d="M7 1.6a3.9 3.9 0 0 1 3.9 3.9c0 1.5-.8 2.3-1.5 3-.4.5-.6.9-.7 1.4H5.3c-.1-.5-.3-.9-.7-1.4-.7-.7-1.5-1.5-1.5-3A3.9 3.9 0 0 1 7 1.6Z"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.4"
+                stroke-linejoin="round"
+              />
+              <path
+                d="M5.6 11.8h2.8"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.4"
+                stroke-linecap="round"
+              />
+            </svg>
+          </button>
           <span v-if="reviewError" class="statement-header__start-msg" role="alert">{{ reviewError }}</span>
           <span v-if="startMsg" class="statement-header__start-msg" role="alert">{{ startMsg }}</span>
           <a
@@ -906,22 +944,38 @@ onUnmounted(() => {
   cursor: default;
 }
 
-/* WP64:加入复习按钮(主题色描边,与绿色「一键开刷」并排) */
-.statement-header__review {
-  padding: 1px 12px;
-  border: 1px solid var(--cq-accent);
+/* WP79:次级操作图标按钮基座(review/hints 与 ★ 收藏同组——统一 26px 方框,SVG currentColor,亮/暗共用 --cq-* 变量) */
+.statement-header__icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--cq-border);
   border-radius: 6px;
   background: var(--cq-panel-raised);
-  color: var(--cq-accent);
-  font-size: 12px;
-  font-weight: 600;
+  color: var(--cq-muted);
   cursor: pointer;
-  white-space: nowrap;
+  position: relative;
 }
 
-.statement-header__review:disabled {
-  opacity: 0.75;
+.statement-header__icon-btn:disabled {
+  opacity: 0.55;
   cursor: default;
+}
+
+/* WP79:加入复习已排期角标(accent 圆点示「已在计划中」;review 类名保留为行为钩子) */
+.statement-header__review--on::after {
+  content: '';
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 7px;
+  height: 7px;
+  border: 1px solid var(--cq-panel-raised);
+  border-radius: 50%;
+  background: var(--cq-accent);
 }
 
 /* WP73:收藏星标两态(空心中性/实心 accent;协议无收藏态字段,本地记忆) */
@@ -947,17 +1001,7 @@ onUnmounted(() => {
   cursor: default;
 }
 
-/* WP73:题目提示按钮(与星标同区;展开态 accent 描边示开) */
-.statement-header__hints {
-  padding: 1px 12px;
-  border: 1px solid var(--cq-border);
-  border-radius: 6px;
-  background: var(--cq-panel-raised);
-  color: var(--cq-fg);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-}
+/* WP73+WP79:题目提示图标按钮(与星标同区;展开态 accent 描边示开,盒型走 __icon-btn 基座) */
 
 .statement-header__hints--open {
   color: var(--cq-accent);

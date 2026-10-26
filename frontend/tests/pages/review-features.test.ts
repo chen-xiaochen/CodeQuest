@@ -444,7 +444,9 @@ describe('problem-view add-review button (WP64)', () => {
 
     // 未排期态:可点
     const button = wrapper.find('.statement-header__review')
-    expect(button.text()).toBe('加入复习')
+    // WP79 图标钮:两态文案改由 aria-label 承载
+    expect(button.attributes('aria-label')).toBe('加入间隔复习计划')
+    expect(button.find('svg').exists()).toBe(true)
     expect(button.attributes('disabled')).toBeUndefined()
 
     await button.trigger('click')
@@ -452,8 +454,9 @@ describe('problem-view add-review button (WP64)', () => {
 
     const add = requests.find((r) => r.url.includes('/add'))
     expect(add?.url).toBe('/api/review/problems/leetcode%3Atwo-sum/add')
-    // 加入后:两态切换为首个别到期日并禁用
-    expect(button.text()).toBe(`已排期至 ${epochDay(planFirst)}`)
+    // 加入后:两态切换为首个别到期日并禁用(日期进 aria-label 与 title)
+    expect(button.attributes('aria-label')).toBe(`已排期至 ${epochDay(planFirst)}`)
+    expect(button.attributes('title')).toBe(`已排期至 ${epochDay(planFirst)}`)
     expect(button.attributes('disabled')).toBeDefined()
   })
 
@@ -480,7 +483,10 @@ describe('problem-view add-review button (WP64)', () => {
     await flushPromises()
 
     const button = wrapper.find('.statement-header__review')
-    expect(button.text()).toBe(`已排期至 ${epochDay(DUE_UPCOMING)}`)
+    // WP79:已排期态可感知——日期进 aria-label/title,角标类承载「已在计划中」
+    expect(button.attributes('aria-label')).toBe(`已排期至 ${epochDay(DUE_UPCOMING)}`)
+    expect(button.attributes('title')).toBe(`已排期至 ${epochDay(DUE_UPCOMING)}`)
+    expect(button.classes()).toContain('statement-header__review--on')
     expect(button.attributes('disabled')).toBeDefined()
     // 已排期 → 不再发 add
     expect(requests.some((r) => r.url.includes('/add'))).toBe(false)

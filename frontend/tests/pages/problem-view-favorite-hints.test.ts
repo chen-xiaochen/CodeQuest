@@ -274,6 +274,27 @@ describe('problem-view hints (WP73)', () => {
     expect(requests.filter((r) => r.url.includes('/hints')).length).toBe(1)
   })
 
+  it('exposes hints/review as icon buttons with stateful aria (WP79)', async () => {
+    handler = problemViewHandler()
+    const wrapper = openProblemView()
+    await flushPromises()
+
+    const hints = wrapper.find('.statement-header__hints')
+    expect(hints.attributes('aria-label')).toBe('查看题目提示')
+    expect(hints.attributes('aria-expanded')).toBe('false')
+    expect(hints.attributes('title')).toBe('查看题目提示(逐条展开)')
+    expect(hints.find('svg').exists()).toBe(true)
+
+    // 未排期:复习图标钮 aria 承载动作语义
+    const review = wrapper.find('.statement-header__review')
+    expect(review.attributes('aria-label')).toBe('加入间隔复习计划')
+    expect(review.find('svg').exists()).toBe(true)
+
+    await hints.trigger('click')
+    await flushPromises()
+    expect(hints.attributes('aria-expanded')).toBe('true')
+  })
+
   it('hides the hints button on non-LeetCode platforms', async () => {
     handler = problemViewHandler({
       detail: {
