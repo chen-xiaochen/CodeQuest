@@ -57,6 +57,11 @@ describe('problemStatus', () => {
       expect(filterByStatus(rows, 'UNSOLVED').map((row) => row.id)).toEqual(['c', 'd'])
     })
 
+    // WP78:非 AC 档(承接已删除的「隐藏已解决」checkbox 语义)
+    it('NOT_AC keeps TRIED/UNSOLVED/missing-status rows and drops only AC', () => {
+      expect(filterByStatus(rows, 'NOT_AC').map((row) => row.id)).toEqual(['b', 'c', 'd'])
+    })
+
     it('returns an empty array when nothing matches', () => {
       expect(filterByStatus([], 'AC')).toEqual([])
     })

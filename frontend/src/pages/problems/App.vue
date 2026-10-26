@@ -1,34 +1,24 @@
 <script setup lang="ts">
 /**
- * 题库页(WP20 真实数据):平台下拉(/api/platforms)+ 关键字 + 难度筛选 +
- * 分页(加载更多);点击行经桥 nav:openProblem 打开题面工具窗口。
- * WP37:状态徽标列(🔒 会员 / ✓ AC / ○ 已尝试 / 空 未做)+ 状态下拉——本地过滤
- * 已加载项(端点不加参数;后页未加载项不参与,筛选激活时 UI 注明)。
- * WP42:公司下拉(仅 /api/companies 有数据的 LC 系平台渲染)+ 期间下拉——选中后
- * 列表改走公司题单查询(company/period 参数);keyword 在公司模式下被后端忽略
- * (旧实现事实,激活时 UI 注明)。
- * WP57:题单下拉(力扣系平台;/api/favorites 学习计划+我的题单两组 optgroup;
- * 与公司下拉互斥——选题单清公司+期间,选公司清题单)——选中后列表改走
- * favorite 题单查询(favorite 优先于 company);keyword 同被忽略(UI 注明)。
- * WP49:①账号区重设计——全部平台常驻,已登录=平台名+用户名+显式「退出」按钮,
- * 未登录=「登录」按钮(替代点击整行切换);②平台下拉门控——仅保留已登录平台,
- * 全未登录回落力扣中国并提示;③加载时序——先 GET status 瞬时渲染,再异步 POST
- * refresh 静默恢复重启前登录态;④「平台题库｜本地搜索」子视图切换(本地搜索
- * 复用 SearchPanel,状态本地保持);⑤文案中文化。
- * WP63(1.7.0 F1):难度评分呈现——行内评分列(五档文字着色:分差基准,无用户
- * 竞赛分退化绝对分档;显隐/着色模式持久化 localStorage)+ 评分区间本地过滤 +
- * 评分排序(循环切换)+ 账号区竞赛分徽标与「刷新评分」(在线刷新+重拉列表)。
- * WP70(1.8.0 F5):排序扩五档(默认 → 题号 → 难度 → 评分↑ → 评分↓;题号/难度
- * 走服务端 sortBy 重拉,评分档保持本地排序)+「隐藏已解决」checkbox(本地过滤
- * 已加载行,localStorage 持久化)。
- * WP64(1.7.0 F3):「复习」第三子视图(ReviewPanel,三分组到期列表 + 间隔配置
- * + 标记完成);tab 徽标 = 今日到期数(挂载时静默拉一次,面板刷新经 count-change
- * 回同步;0 不显示)。
+ * 题库页:平台列表 + 筛选 + 分页;点击行经桥 nav:openProblem 打开题面工具窗口。
+ * WP78(方案 A)首屏重排:工具栏行(平台下拉+关键字+账号弹层)+ 筛选行
+ * (FilterBar 组件)两行制;账号区/评分设置/知识点/公司+期间收进 CqPopover
+ * 弹层;「隐藏已解决」checkbox 删除,语义由状态第 5 档 NOT_AC 承接
+ * (TRIED+UNSOLVED 都保留);排序循环钮改正式下拉(题号/难度带 sortBy 重拉,
+ * 评分档本地,题单/公司模式禁用不可用档);三条 filter-note 合并一条动态文案。
+ * 历史行为链:WP20 真实数据/WP37 状态徽标与本地过滤/WP42 公司题单+期间/
+ * WP57 题单互斥/WP49 账号区显式登录退出+静默恢复+子视图切换/WP63 评分呈现
+ * (五档着色/区间/刷新评分)/WP64 复习子视图/WP69 每日一题横幅/WP70 排序五态/
+ * WP77 门控翻转(可见=anonymousBrowse,与登录态无关,默认显式力扣中国)。
+ * 2026-10 WP78:auth 桥/静默恢复/竞赛分/刷新评分逻辑全部不变,仅收纳进弹层。
  */
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import AppShell from '../../components/AppShell.vue'
+import OnboardingStrip from '../../components/OnboardingStrip.vue'
 import SearchPanel from '../search/SearchPanel.vue'
 import ReviewPanel from './ReviewPanel.vue'
+import AccountMenu from './AccountMenu.vue'
+import FilterBar, { isServerSort, type SortMode } from './FilterBar.vue'
 import {
   TOPIC_AUTH_LOGIN,
   TOPIC_AUTH_LOGIN_RESULT,
@@ -71,62 +61,22 @@ import {
   type RatingSortOrder,
   type RatingTone,
 } from '../../lib/lcRatingColor'
-import { LC_TAGS, lcTagName } from '../../lib/lcTags'
+import { LC_TAGS } from '../../lib/lcTags'
 import {
   filterByStatus,
   statusIconOf,
-  statusOf,
   type ProblemStatusFields,
   type ProblemStatusFilter,
 } from '../../lib/problemStatus'
 import { filterAnonymousPlatforms, pickDefaultPlatform } from './platformGate'
 
 const PAGE_SIZE = 50
-const DIFFICULTY_OPTIONS = ['', 'easy', 'medium', 'hard'] as const
-/** WP42:面试期间(旧 InterviewParameterAction 的 slug 逐字事实;默认 30 天同旧 UI)。 */
+/** WP42:面试期间默认 30 天(旧 UI 默认值;选项清单在 FilterBar)。 */
 const DEFAULT_PERIOD = 'thirty-days'
-const PERIOD_OPTIONS = [
-  { value: 'thirty-days', label: '近 30 天' },
-  { value: 'three-months', label: '近 3 个月' },
-  { value: 'six-months', label: '近 6 个月' },
-  { value: 'more-than-six-months', label: '半年以上' },
-  { value: 'all', label: '全部时间' },
-] as const
-
-const DIFFICULTY_LABELS: Record<string, string> = {
-  '': '全部难度',
-  easy: '简单',
-  medium: '中等',
-  hard: '困难',
-}
 
 /** WP63:评分列显隐/着色模式持久化键(localStorage;读写带 try/catch 同 theme.ts 惯例)。 */
 const RATING_COLUMN_KEY = 'cq-problems-rating-column'
 const RATING_COLOR_KEY = 'cq-problems-rating-color-mode'
-/** 着色模式三选(默认分差;分差基准 = 用户竞赛分)。 */
-const RATING_COLOR_MODES: Array<{ value: RatingColorMode; label: string }> = [
-  { value: 'diff', label: '分差' },
-  { value: 'absolute', label: '绝对' },
-  { value: 'off', label: '关闭' },
-]
-/**
- * WP70:排序循环五态——默认 → 题号 → 难度 → 评分↑ → 评分↓(视图态,不持久化)。
- * 题号/难度走服务端 sortBy(WP68,仅普通模式);评分↑↓保持本地排序。
- */
-type SortMode = '' | 'id' | 'difficulty' | 'rating-asc' | 'rating-desc'
-const SORT_LABELS: Record<SortMode, string> = {
-  '': '默认序',
-  id: '题号',
-  difficulty: '难度',
-  'rating-asc': '评分↑',
-  'rating-desc': '评分↓',
-}
-/** 服务端排序档(题号/难度;触发 reload 带 sortBy 参数)。 */
-function isServerSort(mode: SortMode): mode is 'id' | 'difficulty' {
-  return mode === 'id' || mode === 'difficulty'
-}
-/** WP70:「隐藏已解决」持久化键(默认关)。 */
-const HIDE_SOLVED_KEY = 'cq-problems-hide-solved'
 
 const bridge = cqBridge()
 
@@ -134,7 +84,7 @@ const platforms = ref<PlatformSummary[]>([])
 const platform = ref('')
 const keyword = ref('')
 const difficulty = ref('')
-/** WP37:状态下拉(本地过滤;'' = 全部)。 */
+/** WP37/WP78:状态下拉(本地过滤;'' = 全部;含 NOT_AC 非 AC 档)。 */
 const statusFilter = ref<ProblemStatusFilter>('')
 /** WP42:公司下拉('' = 全部题库);仅 CompanyQueryCapable 平台有选项。 */
 const companies = ref<CompanySummary[]>([])
@@ -159,7 +109,7 @@ const errorCode = ref('')
  */
 const selectedTags = ref<string[]>([])
 
-/** 力扣双站点(知识点 chips 仅对 leetcode/leetcodecn 平台渲染)。 */
+/** 力扣双站点(知识点弹层仅对 leetcode/leetcodecn 平台渲染)。 */
 const isLeetCode = computed(() => platform.value === 'leetcode' || platform.value === 'leetcodecn')
 
 // ---------------------------------------------------------------------
@@ -200,7 +150,7 @@ function openDailyQuestion(): void {
 }
 
 /** 行内知识点展示名:中文优先——nameCn 缺失时按英文名查 LC_TAGS 中文名;
- *  无中文映射的 niche 英文标签跳过(与筛选面板「仅收录带中文名的精选主题」同口径)。 */
+ *  无中文映射的 niche 英文标签跳过(与筛选弹层「仅收录带中文名的精选主题」同口径)。 */
 const ZH_BY_EN: ReadonlyMap<string, string> = new Map(LC_TAGS.map((tag) => [tag.en.trim().toLowerCase(), tag.zh]))
 
 function knowledgeTags(tags: ProblemTag[]): string[] {
@@ -210,16 +160,6 @@ function knowledgeTags(tags: ProblemTag[]): string[] {
     if (zh) labels.push(zh)
   }
   return labels
-}
-
-function toggleTag(slug: string): void {
-  const index = selectedTags.value.indexOf(slug)
-  if (index >= 0) {
-    selectedTags.value.splice(index, 1)
-  } else {
-    selectedTags.value.push(slug)
-  }
-  reload()
 }
 
 // ---------------------------------------------------------------------
@@ -254,11 +194,8 @@ watch(ratingColorMode, (mode) => writeRatingSetting(RATING_COLOR_KEY, mode))
 /** 评分区间输入('' = 不限;type=number 时 v-model 自动转数,故并收 number)。 */
 const ratingMin = ref<string | number>('')
 const ratingMax = ref<string | number>('')
-/** 排序档位(WP70 五态循环;题号/难度 = 服务端排序,评分 = 本地)。 */
+/** 排序档位(WP78 下拉五档;题号/难度 = 服务端排序,评分 = 本地)。 */
 const sortMode = ref<SortMode>('')
-/** WP70:「隐藏已解决」本地过滤(状态非 AC 的行隐藏;未登录无站内状态时按本地提交聚合判定)。 */
-const hideSolved = ref(readRatingSetting(HIDE_SOLVED_KEY, ['1', '0'] as const, '0') === '1')
-watch(hideSolved, (on) => writeRatingSetting(HIDE_SOLVED_KEY, on ? '1' : '0'))
 /** 服务端排序仅普通模式有效(题单/公司模式协议不支持)。 */
 const serverSortAvailable = computed(() => favorite.value === '' && company.value === '')
 
@@ -276,17 +213,11 @@ const ratingRangeActive = computed(
 )
 
 /**
- * WP70:循环切换排序档——题单/公司模式下跳过题号/难度两档(协议不支持,循环里
- * 直接略过而非显示不可达档位);进入/离开服务端档即 reload 重拉(参数变,分页
- * 归零),评分档间切换纯本地不发请求。
+ * WP78:排序下拉切档——换出/换入服务端档(题号/难度)都需 reload 重拉
+ * (参数变,分页归零),评分档间切换纯本地不发请求;旧档位由 FilterBar
+ * 回传(显式 setter 消除 v-model 与 @change 的监听顺序依赖)。
  */
-function cycleSort(): void {
-  const fullCycle: SortMode[] = ['', 'id', 'difficulty', 'rating-asc', 'rating-desc']
-  const localCycle: SortMode[] = ['', 'rating-asc', 'rating-desc']
-  const pool = serverSortAvailable.value ? fullCycle : localCycle
-  const previous = sortMode.value
-  const next = pool[(pool.indexOf(previous) + 1) % pool.length]
-  sortMode.value = next
+function handleSortChange(previous: SortMode, next: SortMode): void {
   if (isServerSort(previous) || isServerSort(next)) reload()
 }
 
@@ -360,14 +291,11 @@ async function handleRefreshRating(): Promise<void> {
   }
 }
 
-/** WP37/WP63/WP70:本地过滤+排序后的可见行(隐藏已解决 → 状态 → 评分区间 → 评分排序;仅已加载项)。 */
+/** WP37/WP63/WP78:本地过滤+排序后的可见行(状态(含 NOT_AC)→ 评分区间 → 评分排序;仅已加载项)。 */
 const visibleItems = computed(() =>
   sortByRating(
     filterByRating(
-      filterByStatus(
-        hideSolved.value ? items.value.filter((item) => statusOf(item) !== 'AC') : items.value,
-        statusFilter.value,
-      ),
+      filterByStatus(items.value, statusFilter.value),
       ratingBounds.value.min,
       ratingBounds.value.max,
     ),
@@ -375,16 +303,34 @@ const visibleItems = computed(() =>
   ),
 )
 
-/** WP70:任一本地筛选激活(状态/评分区间/隐藏已解决)——filter-note 与分页计数共用。 */
+/** WP78:任一本地筛选激活(状态含 NOT_AC/评分区间)——filter-note 与分页计数共用。 */
 const localFilterActive = computed(
-  () => statusFilter.value !== '' || ratingRangeActive.value || hideSolved.value,
+  () => statusFilter.value !== '' || ratingRangeActive.value,
 )
+
+/**
+ * WP78:三条 filter-note 合并一条动态文案——本地过滤范围(仅已加载条目)、
+ * 公司/题单模式下关键字被平台忽略;按激活项拼装,无激活不渲染。
+ */
+const filterNotes = computed(() => {
+  const parts: string[] = []
+  if (localFilterActive.value) {
+    parts.push('状态/评分筛选仅作用于已加载条目——加载更多可扩大范围')
+  }
+  if (favorite.value !== '' && keyword.value.trim() !== '') {
+    parts.push('题单模式下关键字被忽略(平台限制)')
+  }
+  if (company.value !== '' && keyword.value.trim() !== '') {
+    parts.push('公司题单模式下关键字被忽略(平台限制)')
+  }
+  return parts
+})
 
 /** 浏览链路登录请求进行中(结果回推前置灰按钮,防重复弹窗)。 */
 const loginPending = ref(false)
 
 // ---------------------------------------------------------------------
-// WP49:账号区(全部平台常驻 + 显式登录/退出按钮)与平台门控
+// WP49/WP78:账号弹层(全部平台常驻 + 显式登录/退出按钮)与平台门控
 // ---------------------------------------------------------------------
 
 const authItems = ref<AuthStatusItem[]>([])
@@ -404,6 +350,11 @@ const accountRows = computed(() =>
     }
   }),
 )
+
+/** 平台下拉选项登录徽标(✓ 已登录;WP78 工具栏行)。 */
+function platformLoggedIn(id: string): boolean {
+  return authItems.value.some((item) => item.platform === id && item.loggedIn)
+}
 
 /**
  * 平台下拉可见项(WP77 门控翻转,纯函数可单测):题目列表+题面两层均
@@ -528,6 +479,15 @@ function describeError(cause: unknown): string {
     return `[${cause.code}] ${cause.message}`
   }
   return cause instanceof Error ? cause.message : String(cause)
+}
+
+/**
+ * WP78:工具栏平台切换——显式 setter(不与 v-model 混用 @change,消除
+ * 监听器挂接顺序对读到新旧值的影响;同 FilterBar 教训)。
+ */
+function onPlatformSelect(event: Event): void {
+  platform.value = (event.target as HTMLSelectElement).value
+  void handlePlatformChange()
 }
 
 async function loadPage(append: boolean): Promise<void> {
@@ -697,46 +657,11 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <AppShell title="题库" subtitle="按平台浏览与筛选题目;平台需登录后可选,本地数据可在「本地搜索」跨平台检索。">
-    <!-- WP49:账号区——全部平台常驻;已登录=平台名+用户名+「退出」,未登录=「登录」 -->
-    <div v-if="accountRows.length > 0" class="accounts" aria-label="账号状态">
-      <div
-        v-for="row in accountRows"
-        :key="row.id"
-        class="accounts__item"
-        :class="{ 'accounts__item--on': row.loggedIn }"
-      >
-        <span class="accounts__platform">{{ row.displayName }}</span>
-        <span v-if="row.loggedIn && row.userId" class="accounts__user">{{ row.userId }}</span>
-        <!-- WP63:当前平台竞赛分徽标(双 null/未拉到不显示;着色基准) -->
-        <span
-          v-if="row.id === platform && userContest?.rating != null"
-          class="accounts__rating"
-          title="用户竞赛分(评分着色分差基准)"
-        >
-          竞赛分 {{ Math.round(userContest.rating) }}
-        </span>
-        <button
-          type="button"
-          class="accounts__action"
-          :disabled="authPending !== ''"
-          @click="handleAuthAction(row)"
-        >
-          {{ authPending === row.id ? '处理中…' : row.loggedIn ? '退出' : '登录' }}
-        </button>
-      </div>
-      <!-- WP63:在线刷新评分(zerotrac 快照 + 用户竞赛分 + 重拉列表;进行中防重入) -->
-      <button
-        type="button"
-        class="accounts__refresh"
-        :disabled="ratingRefreshing"
-        @click="handleRefreshRating"
-      >
-        {{ ratingRefreshing ? '刷新评分中…' : '刷新评分' }}
-      </button>
-    </div>
+  <AppShell title="题库" subtitle="按平台浏览与筛选题目;浏览免登录,本地数据可在「本地搜索」跨平台检索。">
+    <!-- WP78:新用户引导条(cq-problems-onboarded 记忆,关闭不再显) -->
+    <OnboardingStrip />
 
-    <!-- WP63:刷新评分 toast(成功/失败短暂提示) -->
+    <!-- WP63:刷新评分 toast(成功/失败短暂提示;由账号弹层内「刷新评分」触发) -->
     <p
       v-if="ratingNotice"
       class="rating-toast"
@@ -768,7 +693,7 @@ onUnmounted(() => {
       >
         本地搜索
       </button>
-      <!-- WP64:复习子视图入口(徽标 = 今日到期数,0 不显示,样式同账号区竞赛分徽标) -->
+      <!-- WP64:复习子视图入口(徽标 = 今日到期数,0 不显示) -->
       <button
         type="button"
         class="subviews__tab"
@@ -784,6 +709,67 @@ onUnmounted(() => {
 
     <!-- 平台题库子视图 -->
     <div v-show="subview === 'platform'" class="platform-view">
+      <!-- WP78 工具栏行:平台下拉(选项带登录徽标)+ 关键字搜索(grow)+ 账号弹层 -->
+      <form class="toolbar" @submit.prevent="reload">
+        <label class="toolbar__field">
+          <span>平台</span>
+          <select :value="platform" @change="onPlatformSelect">
+            <option v-for="entry in visiblePlatforms" :key="entry.id" :value="entry.id">
+              {{ entry.displayName }}{{ platformLoggedIn(entry.id) ? ' ✓' : '' }}
+            </option>
+          </select>
+        </label>
+        <label class="toolbar__field toolbar__field--grow">
+          <span>关键字</span>
+          <input
+            v-model="keyword"
+            type="search"
+            placeholder="按题号或标题搜索…"
+          />
+        </label>
+        <div class="toolbar__actions">
+          <button type="submit" :disabled="loading || !platform">搜索</button>
+          <button type="button" :disabled="loading" @click="resetFilters">重置</button>
+        </div>
+        <!-- WP78:账号区收纳为弹层(6 平台行+竞赛分徽标+刷新评分;桥逻辑不变) -->
+        <AccountMenu
+          v-if="accountRows.length > 0"
+          class="toolbar__account"
+          :rows="accountRows"
+          :auth-pending="authPending"
+          :current-platform="platform"
+          :user-rating="userContest?.rating ?? null"
+          :rating-refreshing="ratingRefreshing"
+          @auth-action="handleAuthAction"
+          @refresh-rating="handleRefreshRating"
+        />
+      </form>
+
+      <!-- WP78 筛选行:状态/难度/题单下拉 + 知识点/高级筛选/评分设置弹层 + 排序下拉 -->
+      <FilterBar
+        v-model:status-filter="statusFilter"
+        v-model:show-rating-column="showRatingColumn"
+        v-model:rating-color-mode="ratingColorMode"
+        v-model:rating-min="ratingMin"
+        v-model:rating-max="ratingMax"
+        v-model:difficulty="difficulty"
+        v-model:favorite="favorite"
+        v-model:company="company"
+        v-model:period="period"
+        v-model:selected-tags="selectedTags"
+        v-model:sort-mode="sortMode"
+        :favorites="favorites"
+        :companies="companies"
+        :is-leet-code="isLeetCode"
+        :server-sort-available="serverSortAvailable"
+        @change-difficulty="reload"
+        @change-favorite="handleFavoriteChange"
+        @change-company="handleCompanyChange"
+        @change-period="reload"
+        @change-tags="reload"
+        @change-sort="handleSortChange"
+      />
+
       <!-- WP69:力扣 CN 今日题目横幅(非 CN/拉取失败/全 null 静默不渲染;点击开题面) -->
       <button
         v-if="showDailyQuestion && dailyQuestion"
@@ -810,182 +796,9 @@ onUnmounted(() => {
         </span>
       </button>
 
-      <form class="filters" @submit.prevent="reload">
-        <label class="filters__field">
-          <span>平台</span>
-          <select v-model="platform" @change="handlePlatformChange">
-            <option v-for="entry in visiblePlatforms" :key="entry.id" :value="entry.id">
-              {{ entry.displayName }}
-            </option>
-          </select>
-        </label>
-        <label class="filters__field filters__field--grow">
-          <span>关键字</span>
-          <input
-            v-model="keyword"
-            type="search"
-            placeholder="按题号或标题搜索…"
-          />
-        </label>
-        <label class="filters__field">
-          <span>难度</span>
-          <select v-model="difficulty" @change="reload">
-            <option v-for="option in DIFFICULTY_OPTIONS" :key="option" :value="option">
-              {{ DIFFICULTY_LABELS[option] }}
-            </option>
-          </select>
-        </label>
-        <!-- WP37:状态筛选为本地过滤(仅作用于已加载项),不触发请求 -->
-        <label class="filters__field">
-          <span>状态</span>
-          <select v-model="statusFilter">
-            <option value="">全部状态</option>
-            <option value="AC">已解决</option>
-            <option value="TRIED">已尝试</option>
-            <option value="UNSOLVED">未解决</option>
-          </select>
-        </label>
-        <!-- WP63:评分列控制——显隐(持久化) + 着色模式三选(默认分差) + 排序循环切换 -->
-        <div class="filters__field filters__field--rating">
-          <span>评分列</span>
-          <div class="rating-ctrl">
-            <label class="rating-ctrl__check">
-              <input v-model="showRatingColumn" type="checkbox" />
-              显示
-            </label>
-            <template v-if="showRatingColumn">
-              <div class="rating-ctrl__chips" role="group" aria-label="评分着色模式">
-                <button
-                  v-for="mode in RATING_COLOR_MODES"
-                  :key="mode.value"
-                  type="button"
-                  class="rating-chip"
-                  :class="{ 'rating-chip--on': ratingColorMode === mode.value }"
-                  :aria-pressed="ratingColorMode === mode.value"
-                  @click="ratingColorMode = mode.value"
-                >
-                  {{ mode.label }}
-                </button>
-              </div>
-              <button
-                type="button"
-                class="rating-chip rating-sort"
-                :title="ratingSortOrder !== '' ? '评分排序仅对已加载条目生效' : undefined"
-                @click="cycleSort"
-              >
-                排序:{{ SORT_LABELS[sortMode] }}
-              </button>
-            </template>
-          </div>
-        </div>
-        <!-- WP63:评分区间(本地过滤已加载项,与状态筛选同模式;清空恢复) -->
-        <div v-if="showRatingColumn" class="filters__field">
-          <span>评分区间(仅已加载)</span>
-          <div class="rating-range">
-            <input
-              v-model="ratingMin"
-              type="number"
-              min="0"
-              max="4000"
-              step="1"
-              placeholder="最低"
-              aria-label="评分下限"
-            />
-            <span class="rating-range__sep">–</span>
-            <input
-              v-model="ratingMax"
-              type="number"
-              min="0"
-              max="4000"
-              step="1"
-              placeholder="最高"
-              aria-label="评分上限"
-            />
-          </div>
-        </div>
-        <!-- WP70:隐藏已解决(本地过滤已加载行:状态非 AC 隐藏;评分列显隐开关旁) -->
-        <div class="filters__field">
-          <span>已解决</span>
-          <label class="hide-solved__check">
-            <input v-model="hideSolved" type="checkbox" />
-            隐藏已解决(仅已加载)
-          </label>
-        </div>
-        <!-- WP57:题单下拉(力扣系平台渲染;学习计划+我的题单两组;与公司下拉互斥) -->
-        <label
-          v-if="favorites !== null && (favorites.studyPlans.length > 0 || favorites.myFavorites.length > 0)"
-          class="filters__field filters__field--favorite"
-        >
-          <span>题单</span>
-          <select v-model="favorite" @change="handleFavoriteChange">
-            <option value="">全部题库</option>
-            <optgroup label="学习计划">
-              <option v-for="entry in favorites.studyPlans" :key="entry.slug" :value="entry.slug">
-                {{ entry.name }}
-              </option>
-            </optgroup>
-            <!-- 我的题单:未登录/拉取失败后端降级为空数组,空组不渲染 -->
-            <optgroup v-if="favorites.myFavorites.length > 0" label="我的题单">
-              <option v-for="entry in favorites.myFavorites" :key="entry.slug" :value="entry.slug">
-                {{ entry.name }} ({{ entry.questionCount }})
-              </option>
-            </optgroup>
-          </select>
-        </label>
-        <!-- WP42:公司下拉(仅 CompanyQueryCapable 平台渲染;选中后走公司题单查询) -->
-        <label v-if="companies.length > 0" class="filters__field filters__field--company">
-          <span>公司</span>
-          <select v-model="company" @change="handleCompanyChange">
-            <option value="">全部公司</option>
-            <option v-for="entry in companies" :key="entry.slug" :value="entry.slug">
-              {{ entry.name }} ({{ entry.questionCount }})
-            </option>
-          </select>
-        </label>
-        <!-- WP42:面试期间(仅公司模式出现;默认 30 天,旧 UI 默认值) -->
-        <label v-if="companies.length > 0 && company !== ''" class="filters__field">
-          <span>期间</span>
-          <select v-model="period" @change="reload">
-            <option v-for="option in PERIOD_OPTIONS" :key="option.value" :value="option.value">
-              {{ option.label }}
-            </option>
-          </select>
-        </label>
-        <div class="filters__actions">
-          <button type="submit" :disabled="loading || !platform">搜索</button>
-          <button type="button" :disabled="loading" @click="resetFilters">重置</button>
-        </div>
-      </form>
-
-      <p v-if="localFilterActive" class="filter-note">
-        状态/评分/隐藏已解决筛选仅作用于已加载条目——加载更多可扩大范围。
-      </p>
-
-      <!-- 1.6.0:知识点多选筛选(仅力扣系平台;值 = tag slug,三查询模式后端均支持) -->
-      <fieldset v-if="isLeetCode" class="tags" aria-label="知识点筛选">
-        <legend class="tags__legend">知识点(多选,任一命中)</legend>
-        <div class="tags__scroll">
-          <button
-            v-for="tag in LC_TAGS"
-            :key="tag.slug"
-            type="button"
-            class="tags__chip"
-            :class="{ 'tags__chip--on': selectedTags.includes(tag.slug) }"
-            :aria-pressed="selectedTags.includes(tag.slug)"
-            :title="tag.en"
-            @click="toggleTag(tag.slug)"
-          >
-            {{ lcTagName(tag) }}
-          </button>
-        </div>
-      </fieldset>
-
-      <p v-if="company !== '' && keyword.trim() !== ''" class="filter-note">
-        公司题单模式下关键字被忽略(平台限制)。
-      </p>
-
-      <p v-if="favorite !== '' && keyword.trim() !== ''" class="filter-note">
-        题单模式下关键字被忽略(平台限制)。
+      <!-- WP78:三条 filter-note 合并一条动态文案(本地过滤范围/公司题单模式关键字忽略/题单模式关键字忽略) -->
+      <p v-if="filterNotes.length > 0" class="filter-note">
+        {{ filterNotes.join(';') }}
       </p>
 
       <p v-if="error" class="state state--error" role="alert">
@@ -1053,7 +866,7 @@ onUnmounted(() => {
               </span>
             </span>
             <span class="problems__meta">
-              <!-- WP63:评分列(五档文字着色;无分 '-' 不着色;显隐可控) -->
+              <!-- WP63:评分列(五档文字着色;无分 '-' 不着色;显隐经评分设置弹层控制) -->
               <span
                 v-if="showRatingColumn"
                 class="rating-num"
@@ -1100,88 +913,70 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-/* WP49:账号区(全部平台常驻;已登录=高亮,未登录=灰) */
-.accounts {
+/* WP78 工具栏行(第一行):平台下拉 + 关键字(grow) + 搜索/重置 + 账号弹层(靠右) */
+.toolbar {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-bottom: 10px;
-}
-
-.accounts__item {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 10px;
+  gap: 10px;
+  align-items: flex-end;
+  padding: 10px;
+  margin-bottom: 8px;
   border: 1px solid var(--cq-border);
-  border-radius: 999px;
+  border-radius: 8px;
   background: var(--cq-panel);
+}
+
+.toolbar__field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
   color: var(--cq-muted);
-  font-size: 12px;
 }
 
-.accounts__item--on {
-  border-color: var(--cq-accent);
-  background: var(--cq-panel-raised);
-  color: var(--cq-accent);
+.toolbar__field--grow {
+  flex: 1;
+  min-width: 180px;
 }
 
-.accounts__item--on .accounts__platform {
-  font-weight: 600;
-}
-
-/* WP49:显式登录/退出按钮(替代点击整行切换) */
-.accounts__action {
-  padding: 1px 10px;
+.toolbar select,
+.toolbar input {
+  padding: 4px 8px;
   border: 1px solid var(--cq-border);
-  border-radius: 999px;
+  border-radius: 6px;
   background: var(--cq-panel-raised);
   color: var(--cq-fg);
-  font-size: 12px;
+  font-size: 13px;
+}
+
+.toolbar__actions {
+  display: flex;
+  gap: 6px;
+}
+
+.toolbar__actions button {
+  padding: 5px 14px;
+  border: 1px solid var(--cq-border);
+  border-radius: 6px;
+  background: var(--cq-panel-raised);
+  color: var(--cq-fg);
   cursor: pointer;
 }
 
-.accounts__action:hover {
+.toolbar__actions button[type='submit'] {
+  background: var(--cq-accent);
   border-color: var(--cq-accent);
+  color: var(--cq-accent-fg);
 }
 
-.accounts__action:disabled {
+.toolbar__actions button:disabled {
   opacity: 0.6;
   cursor: default;
 }
 
-.accounts__user {
-  font-weight: 600;
-}
-
-/* WP63:当前平台竞赛分徽标 */
-.accounts__rating {
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: var(--cq-accent-soft);
-  color: var(--cq-accent);
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-/* WP63:「刷新评分」按钮(在线刷新 zerotrac 快照 + 用户竞赛分) */
-.accounts__refresh {
-  padding: 3px 10px;
-  border: 1px solid var(--cq-border);
-  border-radius: 999px;
-  background: var(--cq-panel-raised);
-  color: var(--cq-fg);
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.accounts__refresh:hover:not(:disabled) {
-  border-color: var(--cq-accent);
-}
-
-.accounts__refresh:disabled {
-  opacity: 0.6;
-  cursor: default;
+/* 账号弹层按钮(组件根)靠工具栏行右侧 */
+.toolbar__account {
+  margin-left: auto;
 }
 
 /* WP63:刷新评分 toast(成功/失败短暂提示,4s 自动消失) */
@@ -1203,78 +998,6 @@ onUnmounted(() => {
 .rating-toast--error {
   border-color: var(--cq-danger);
   color: var(--cq-danger);
-}
-
-/* WP63:评分控制(显隐 checkbox + 着色模式 chips + 排序循环按钮) */
-.rating-ctrl {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  min-height: 27px;
-}
-
-.rating-ctrl__check {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 12px;
-  color: var(--cq-fg);
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.rating-ctrl__chips {
-  display: inline-flex;
-  gap: 4px;
-}
-
-.rating-chip {
-  padding: 2px 8px;
-  border: 1px solid var(--cq-border);
-  border-radius: 999px;
-  background: var(--cq-panel-raised);
-  color: var(--cq-fg);
-  font-size: 11px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.rating-chip:hover {
-  border-color: var(--cq-accent);
-}
-
-.rating-chip--on {
-  background: var(--cq-accent);
-  border-color: var(--cq-accent);
-  color: var(--cq-accent-fg);
-}
-
-/* WP63:评分区间输入(两个窄数字框) */
-.rating-range {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.rating-range input {
-  width: 64px;
-}
-
-.rating-range__sep {
-  color: var(--cq-muted);
-}
-
-/* WP70:隐藏已解决 checkbox(评分列显隐开关旁,同 rating-ctrl__check 形态) */
-.hide-solved__check {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 27px;
-  font-size: 12px;
-  color: var(--cq-fg);
-  white-space: nowrap;
-  cursor: pointer;
 }
 
 /* WP63:评分列数值(五档文字色;变量定义在 theme.css,亮暗两套) */
@@ -1342,7 +1065,7 @@ onUnmounted(() => {
   color: var(--cq-fg);
 }
 
-/* WP64:复习 tab 今日到期徽标(同账号区竞赛分徽标风格) */
+/* WP64:复习 tab 今日到期徽标 */
 .subviews__badge {
   margin-left: 6px;
   padding: 0 8px;
@@ -1431,40 +1154,6 @@ onUnmounted(() => {
   white-space: nowrap;
 }
 
-.filters {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  align-items: flex-end;
-  padding: 10px;
-  border: 1px solid var(--cq-border);
-  border-radius: 8px;
-  background: var(--cq-panel);
-}
-
-.filters__field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 12px;
-  color: var(--cq-muted);
-}
-
-.filters__field--grow {
-  flex: 1;
-  min-width: 180px;
-}
-
-.filters select,
-.filters input {
-  padding: 4px 8px;
-  border: 1px solid var(--cq-border);
-  border-radius: 6px;
-  background: var(--cq-panel-raised);
-  color: var(--cq-fg);
-  font-size: 13px;
-}
-
 /* 1.0.x:浏览链路登录入口(auth-expired 错误态) */
 .state__login {
   margin-left: 10px;
@@ -1478,31 +1167,6 @@ onUnmounted(() => {
 
 .state__login:disabled {
   opacity: 0.55;
-  cursor: default;
-}
-
-.filters__actions {
-  display: flex;
-  gap: 6px;
-}
-
-.filters__actions button {
-  padding: 5px 14px;
-  border: 1px solid var(--cq-border);
-  border-radius: 6px;
-  background: var(--cq-panel-raised);
-  color: var(--cq-fg);
-  cursor: pointer;
-}
-
-.filters__actions button[type='submit'] {
-  background: var(--cq-accent);
-  border-color: var(--cq-accent);
-  color: var(--cq-accent-fg);
-}
-
-.filters__actions button:disabled {
-  opacity: 0.6;
   cursor: default;
 }
 
@@ -1550,8 +1214,7 @@ onUnmounted(() => {
   background: var(--cq-panel-raised);
 }
 
-/* WP37:状态徽标列——修复反馈后改为实心/空心圆徽标,一眼可辨:
-   AC = 绿底白✓(实心圆) / TRIED = 主题色空心圆 / 🔒 会员 / 1.2.1:UNSOLVED = 灰色细空心圆 */
+/* WP37:状态徽标列——AC = 绿底白✓(实心圆) / TRIED = 主题色空心圆 / 🔒 会员 / UNSOLVED = 灰色细空心圆 */
 .status-icon {
   display: inline-flex;
   margin-top: 3px;
@@ -1576,7 +1239,6 @@ onUnmounted(() => {
   border: 2px solid var(--cq-accent);
 }
 
-/* 1.2.1:未解决 = 灰色细空心圆(此前为空,整列表无视觉区分) */
 .status-icon--unsolved {
   border: 1px solid var(--cq-border);
 }
@@ -1590,7 +1252,7 @@ onUnmounted(() => {
   color: var(--cq-muted);
 }
 
-/* WP37:本地过滤范围说明(筛选激活时) */
+/* WP37/WP78:本地过滤范围说明(筛选激活时;三条合并为一条动态文案) */
 .filter-note {
   margin: 8px 0 0;
   font-size: 12px;
@@ -1623,50 +1285,6 @@ onUnmounted(() => {
   margin-left: 8px;
   font-size: 11px;
   color: var(--cq-muted);
-}
-
-/* 1.6.0:知识点筛选面板(同本地搜索的 tag chips;72 项进滚动容器) */
-.tags {
-  margin: 10px 0 0;
-  padding: 8px 10px;
-  border: 1px solid var(--cq-border);
-  border-radius: 8px;
-  background: var(--cq-panel);
-}
-
-.tags__legend {
-  font-size: 11px;
-  color: var(--cq-muted);
-  padding: 0 4px;
-}
-
-.tags__scroll {
-  max-height: 108px;
-  overflow-y: auto;
-}
-
-.tags__chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin: 2px 4px 2px 0;
-  padding: 2px 10px;
-  border: 1px solid var(--cq-border);
-  border-radius: 999px;
-  background: var(--cq-panel-raised);
-  color: var(--cq-fg);
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.tags__chip:hover {
-  border-color: var(--cq-accent);
-}
-
-.tags__chip--on {
-  background: var(--cq-accent);
-  border-color: var(--cq-accent);
-  color: var(--cq-accent-fg);
 }
 
 /* 行主体:左侧标题+知识点两行栈(flex:1 吃满),右侧评分/难度固定列不参与压缩 */

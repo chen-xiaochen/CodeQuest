@@ -1,9 +1,13 @@
 /**
  * WP63:题库页评分呈现——评分列渲染与五档着色(分差/绝对退化/关闭)、
- * 区间本地过滤、排序循环、列显隐与着色模式 localStorage 持久化、
+ * 区间本地过滤、列显隐与着色模式 localStorage 持久化、
  * 账号区竞赛分徽标与「刷新评分」(成功重拉/失败 toast/防重入)。
- * WP70:排序扩五档(默认 → 题号 → 难度 → 评分↑ → 评分↓;题号/难度服务端
- * sortBy 重拉,评分档本地)+「隐藏已解决」本地过滤(持久化/多条件叠加)。
+ * WP70:排序扩五档(默认/题号/难度/评分↑/评分↓;题号/难度服务端
+ * sortBy 重拉,评分档本地)。
+ * WP78(方案 A):排序循环钮改正式下拉;评分设置(显隐/着色/区间)收进
+ * ⚙ 弹层;账号区竞赛分徽标与刷新评分收进账号弹层——控件进弹层先开后断言;
+ * 「隐藏已解决」checkbox 删除(语义由状态第 5 档 NOT_AC 承接,页级用例在
+ * problems-page.test.ts)。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -99,13 +103,15 @@ function rowTitles(wrapper: ReturnType<typeof mount>): string[] {
   return wrapper.findAll('.problems__row .problems__title').map((node) => node.text().trim())
 }
 
-/** WP70:隐藏已解决用行——AC/TRIED/UNSOLVED 三态 + 缺省 status(未登录旧响应兜底)。 */
-const HIDE_SOLVED_ROWS = [
-  { remoteId: 's-ac', title: 'SolvedAC', difficulty: 'Easy', url: 'u1', tags: [], rating: 1200, status: 'AC' },
-  { remoteId: 's-tried', title: 'Tried', difficulty: 'Medium', url: 'u2', tags: [], rating: 1800, status: 'TRIED' },
-  { remoteId: 's-unsolved', title: 'Unsolved', difficulty: 'Hard', url: 'u3', tags: [], rating: 2200, status: 'UNSOLVED' },
-  { remoteId: 's-legacy', title: 'LegacyNoStatus', difficulty: 'Easy', url: 'u4', tags: [] },
-]
+/** WP78:打开「⚙ 评分设置」弹层(显隐/着色/区间收进弹层)。 */
+async function openSettings(wrapper: ReturnType<typeof mount>): Promise<void> {
+  await wrapper.find('.filter-bar__settings .cq-popover__trigger').trigger('click')
+}
+
+/** WP78:打开账号弹层(竞赛分徽标/刷新评分收进弹层)。 */
+async function openAccountMenu(wrapper: ReturnType<typeof mount>): Promise<void> {
+  await wrapper.find('.account-menu .cq-popover__trigger').trigger('click')
+}
 
 describe('problems page rating (WP63)', () => {
   it('renders the rating column with diff-tone classes when user contest rating exists', async () => {
@@ -152,32 +158,36 @@ describe('problems page rating (WP63)', () => {
     for (const cell of wrapper.findAll('.rating-num')) {
       expect(cell.classes()).toEqual(['rating-num'])
     }
-    // 默认选中「关闭」chip
+    // 评分设置弹层内:默认选中「关闭」chip
+    await openSettings(wrapper)
     const offChip = wrapper.findAll('.rating-ctrl__chips .rating-chip')[2]
     expect(offChip.classes()).toContain('rating-chip--on')
   })
 
-  it('persists color mode to localStorage when switching chips', async () => {
+  it('persists color mode to localStorage when switching chips inside the settings popover', async () => {
     handler = ratingAwareHandler()
     const wrapper = mount(ProblemsApp)
     await flushPromises()
+    await openSettings(wrapper)
 
     await wrapper.findAll('.rating-ctrl__chips .rating-chip')[1].trigger('click')
     expect(localStorage.getItem('cq-problems-rating-color-mode')).toBe('absolute')
     expect(wrapper.findAll('.rating-ctrl__chips .rating-chip')[1].classes()).toContain('rating-chip--on')
   })
 
-  it('hides the rating column when the stored visibility flag is off, and toggling persists back on', async () => {
+  it('hides the rating column when the stored visibility flag is off, and toggling in the settings popover persists back on', async () => {
     localStorage.setItem('cq-problems-rating-column', '0')
     handler = ratingAwareHandler()
     const wrapper = mount(ProblemsApp)
     await flushPromises()
 
     expect(wrapper.find('.rating-num').exists()).toBe(false)
-    expect(wrapper.find('input[type="number"]').exists()).toBe(false)
+    await openSettings(wrapper)
+    // 列隐藏:着色 chips 与区间输入不渲染
     expect(wrapper.find('.rating-ctrl__chips').exists()).toBe(false)
+    expect(wrapper.find('input[type="number"]').exists()).toBe(false)
 
-    await wrapper.find('input[type="checkbox"]').setValue(true)
+    await wrapper.find('.filter-bar__settings input[type="checkbox"]').setValue(true)
     expect(wrapper.findAll('.rating-num').length).toBe(4)
     expect(localStorage.getItem('cq-problems-rating-column')).toBe('1')
   })
@@ -189,8 +199,10 @@ describe('problems page rating (WP63)', () => {
     await flushPromises()
     const callsAfterLoad = counts.list
 
-    const inputs = wrapper.findAll('input[type="number"]')
     expect(wrapper.find('.filter-note').exists()).toBe(false)
+    await openSettings(wrapper)
+    const inputs = wrapper.findAll('input[type="number"]')
+    expect(inputs.length).toBe(2)
 
     await inputs[0].setValue('1500')
     expect(rowTitles(wrapper)).toEqual(['Mid', 'High'])
@@ -209,7 +221,7 @@ describe('problems page rating (WP63)', () => {
     expect(counts.list).toBe(callsAfterLoad)
   })
 
-  it('cycles sort 默认 → 题号 → 难度 → 评分↑ → 评分↓ → 默认; server modes reload with sortBy, rating modes local', async () => {
+  it('sort dropdown: id/difficulty reload with sortBy; rating modes local only', async () => {
     const counts = { list: 0 }
     const urls: string[] = []
     const base = ratingAwareHandler({ counts })
@@ -222,48 +234,46 @@ describe('problems page rating (WP63)', () => {
     const callsAfterLoad = counts.list
     expect(urls[urls.length - 1]).not.toContain('sortBy=')
 
-    const sortBtn = wrapper.find('.rating-sort')
-    expect(sortBtn.text()).toContain('默认序')
+    const sortSelect = () => wrapper.find('.filter-bar__sort select')
+    expect((sortSelect().element as HTMLSelectElement).value).toBe('')
 
     // → 题号:服务端档,reload 带 sortBy=id
-    await sortBtn.trigger('click')
+    await sortSelect().setValue('id')
     await flushPromises()
-    expect(sortBtn.text()).toContain('题号')
+    expect((sortSelect().element as HTMLSelectElement).value).toBe('id')
     expect(counts.list).toBe(callsAfterLoad + 1)
     expect(urls[urls.length - 1]).toContain('sortBy=id')
 
     // → 难度:换服务端档,reload 带 sortBy=difficulty
-    await sortBtn.trigger('click')
+    await sortSelect().setValue('difficulty')
     await flushPromises()
-    expect(sortBtn.text()).toContain('难度')
     expect(counts.list).toBe(callsAfterLoad + 2)
     expect(urls[urls.length - 1]).toContain('sortBy=difficulty')
 
-    // → 评分↑:离开服务端档,reload 不带 sortBy;本地排序生效,按钮标注「仅已加载」
-    await sortBtn.trigger('click')
+    // → 评分↑:离开服务端档,reload 不带 sortBy;本地排序生效,select 标注「仅已加载」
+    await sortSelect().setValue('rating-asc')
     await flushPromises()
-    expect(sortBtn.text()).toContain('评分↑')
-    expect(sortBtn.attributes('title')).toContain('仅对已加载')
+    expect((sortSelect().element as HTMLSelectElement).value).toBe('rating-asc')
+    expect(sortSelect().attributes('title')).toContain('仅对已加载')
     expect(counts.list).toBe(callsAfterLoad + 3)
     expect(urls[urls.length - 1]).not.toContain('sortBy=')
     expect(rowTitles(wrapper)).toEqual(['Low', 'Mid', 'High', 'NoRating'])
 
     // → 评分↓:评分档间切换纯本地,零新请求,无分题恒沉底
-    await sortBtn.trigger('click')
+    await sortSelect().setValue('rating-desc')
     await flushPromises()
-    expect(sortBtn.text()).toContain('评分↓')
     expect(counts.list).toBe(callsAfterLoad + 3)
     expect(rowTitles(wrapper)).toEqual(['High', 'Mid', 'Low', 'NoRating'])
 
     // → 默认:评分档回默认同样纯本地
-    await sortBtn.trigger('click')
+    await sortSelect().setValue('')
     await flushPromises()
-    expect(sortBtn.text()).toContain('默认序')
+    expect((sortSelect().element as HTMLSelectElement).value).toBe('')
     expect(counts.list).toBe(callsAfterLoad + 3)
     expect(rowTitles(wrapper)).toEqual(['Mid', 'Low', 'High', 'NoRating'])
   })
 
-  it('favorite mode: server sort levels skipped in cycle; entering favorite resets to 默认 without sortBy', async () => {
+  it('favorite mode: id/difficulty options disabled; entering favorite resets sort to 默认 without sortBy', async () => {
     const counts = { list: 0 }
     const urls: string[] = []
     const base = ratingAwareHandler({ counts })
@@ -286,30 +296,31 @@ describe('problems page rating (WP63)', () => {
     const callsAfterLoad = counts.list
 
     // 普通模式先切到题号档(服务端)
-    const sortBtn = wrapper.find('.rating-sort')
-    await sortBtn.trigger('click')
+    const sortSelect = () => wrapper.find('.filter-bar__sort select')
+    await sortSelect().setValue('id')
     await flushPromises()
-    expect(sortBtn.text()).toContain('题号')
     expect(urls[urls.length - 1]).toContain('sortBy=id')
 
-    // 选题单(第 4 个 select:平台/难度/状态/题单)→ 排序档重置默认,重拉不带 sortBy
+    // 选题单(WP78 筛选行第 4 个 select:平台/状态/难度/题单)→ 排序档重置默认,重拉不带 sortBy
     await wrapper.findAll('select')[3].setValue('plan-a')
     await flushPromises()
-    expect(sortBtn.text()).toContain('默认序')
+    expect((sortSelect().element as HTMLSelectElement).value).toBe('')
     expect(counts.list).toBe(callsAfterLoad + 2)
     expect(urls[urls.length - 1]).toContain('favorite=plan-a')
     expect(urls[urls.length - 1]).not.toContain('sortBy=')
 
-    // 题单模式循环只走本地三态(默认 → 评分↑ → 评分↓),全程零新请求
-    await sortBtn.trigger('click')
+    // 题单模式:题号/难度档 disabled(禁用而非隐藏),评分档本地可用零新请求
+    const optionDisabled = (value: string): boolean =>
+      sortSelect()
+        .findAll('option')
+        .some((option) => option.attributes('value') === value && option.attributes('disabled') !== undefined)
+    expect(optionDisabled('id')).toBe(true)
+    expect(optionDisabled('difficulty')).toBe(true)
+    expect(optionDisabled('rating-asc')).toBe(false)
+
+    await sortSelect().setValue('rating-asc')
     await flushPromises()
-    expect(sortBtn.text()).toContain('评分↑')
-    await sortBtn.trigger('click')
-    await flushPromises()
-    expect(sortBtn.text()).toContain('评分↓')
-    await sortBtn.trigger('click')
-    await flushPromises()
-    expect(sortBtn.text()).toContain('默认序')
+    expect(rowTitles(wrapper)).toEqual(['Low', 'Mid', 'High', 'NoRating'])
     expect(counts.list).toBe(callsAfterLoad + 2)
   })
 
@@ -328,63 +339,18 @@ describe('problems page rating (WP63)', () => {
     const wrapper = mount(ProblemsApp)
     await flushPromises()
 
-    const sortBtn = wrapper.find('.rating-sort')
-    await sortBtn.trigger('click')
+    const sortSelect = () => wrapper.find('.filter-bar__sort select')
+    await sortSelect().setValue('id')
     await flushPromises()
-    expect(sortBtn.text()).toContain('题号')
     expect(urls[urls.length - 1]).toContain('sortBy=id')
 
     await wrapper.findAll('select')[0].setValue('leetcodecn')
     await flushPromises()
-    expect(sortBtn.text()).toContain('默认序')
+    expect((sortSelect().element as HTMLSelectElement).value).toBe('')
     expect(urls[urls.length - 1]).not.toContain('sortBy=')
   })
 
-  it('hides solved rows locally (AC hidden, TRIED/UNSOLVED/status-less kept) and persists the flag', async () => {
-    handler = ratingAwareHandler({ rows: HIDE_SOLVED_ROWS })
-    const wrapper = mount(ProblemsApp)
-    await flushPromises()
-
-    expect(rowTitles(wrapper)).toEqual(['SolvedAC', 'Tried', 'Unsolved', 'LegacyNoStatus'])
-
-    const box = wrapper.find('.hide-solved__check input')
-    await box.setValue(true)
-    expect(rowTitles(wrapper)).toEqual(['Tried', 'Unsolved', 'LegacyNoStatus'])
-    expect(localStorage.getItem('cq-problems-hide-solved')).toBe('1')
-    // 本地过滤激活 → filter-note 出现
-    expect(wrapper.find('.filter-note').text()).toContain('已加载条目')
-
-    // 取消恢复全部并持久化回 '0'
-    await box.setValue(false)
-    expect(rowTitles(wrapper)).toHaveLength(4)
-    expect(localStorage.getItem('cq-problems-hide-solved')).toBe('0')
-    expect(wrapper.find('.filter-note').exists()).toBe(false)
-  })
-
-  it('restores hide-solved from storage and stacks with status filter + rating range (pager count)', async () => {
-    localStorage.setItem('cq-problems-hide-solved', '1')
-    handler = ratingAwareHandler({ rows: HIDE_SOLVED_ROWS })
-    const wrapper = mount(ProblemsApp)
-    await flushPromises()
-
-    // 持久化恢复:挂载即隐藏 AC 行,分页计数合并为 x/总数
-    expect(rowTitles(wrapper)).toEqual(['Tried', 'Unsolved', 'LegacyNoStatus'])
-    expect(wrapper.find('.pager__count').text()).toContain('3/4')
-
-    // 叠加状态筛选(未解决)
-    await wrapper.findAll('select')[2].setValue('UNSOLVED')
-    expect(rowTitles(wrapper)).toEqual(['Unsolved', 'LegacyNoStatus'])
-    expect(wrapper.find('.pager__count').text()).toContain('2/4')
-
-    // 再叠加评分区间 ≥2000(本地,多条件合并;无分行被区间排除)
-    const inputs = wrapper.findAll('input[type="number"]')
-    await inputs[0].setValue('2000')
-    expect(rowTitles(wrapper)).toEqual(['Unsolved'])
-    expect(wrapper.find('.pager__count').text()).toContain('1/4')
-    expect(wrapper.find('.filter-note').text()).toContain('已加载条目')
-  })
-
-  it('shows the contest rating badge on the current platform account row', async () => {
+  it('shows the contest rating badge on the current platform account row inside the account popover', async () => {
     handler = ratingAwareHandler({
       platforms: [
         { id: 'leetcode', displayName: 'LeetCode', anonymousBrowse: true },
@@ -394,6 +360,7 @@ describe('problems page rating (WP63)', () => {
     })
     const wrapper = mount(ProblemsApp)
     await flushPromises()
+    await openAccountMenu(wrapper)
 
     const badge = wrapper.find('.accounts__rating')
     expect(badge.exists()).toBe(true)
@@ -414,6 +381,7 @@ describe('problems page rating (WP63)', () => {
     })
     const wrapper = mount(ProblemsApp)
     await flushPromises()
+    await openAccountMenu(wrapper)
     expect(counts.userContest).toBe(1)
 
     // 切平台:竞赛分缓存随平台切换失效,重拉(WP77:默认平台已显式为力扣中国,先切 leetcode)
@@ -436,6 +404,7 @@ describe('problems page rating (WP63)', () => {
     })
     const wrapper = mount(ProblemsApp)
     await flushPromises()
+    await openAccountMenu(wrapper)
     expect(counts.list).toBe(1)
     expect(counts.userContest).toBe(1)
 
@@ -459,6 +428,7 @@ describe('problems page rating (WP63)', () => {
     })
     const wrapper = mount(ProblemsApp)
     await flushPromises()
+    await openAccountMenu(wrapper)
     expect(counts.list).toBe(1)
 
     await wrapper.find('.accounts__refresh').trigger('click')
@@ -483,6 +453,7 @@ describe('problems page rating (WP63)', () => {
     }
     const wrapper = mount(ProblemsApp)
     await flushPromises()
+    await openAccountMenu(wrapper)
 
     await wrapper.find('.accounts__refresh').trigger('click')
     await flushPromises()

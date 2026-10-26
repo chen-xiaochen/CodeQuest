@@ -3,6 +3,8 @@
  * 点击行发 nav:openProblem 桥消息/错误态。
  * WP49:账号区显式登录/退出按钮、平台下拉门控与力扣中国回落、静默恢复时序、
  * 「平台题库｜本地搜索」子视图切换;文案中文化。
+ * WP78(方案 A):账号区/公司+期间收进弹层(先开 trigger 再断言);筛选行
+ * select 顺序变为 平台/状态/难度/题单/排序;状态第 5 档 NOT_AC(非 AC)。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -84,6 +86,11 @@ const ROWS = [
     tags: [],
   },
 ]
+
+/** 行 remoteId 清单(本地过滤断言用)。 */
+function rowIds(wrapper: ReturnType<typeof mount>): string[] {
+  return wrapper.findAll('.problems__row .problems__remote').map((node) => node.text().trim())
+}
 
 describe('problems page', () => {
   it('shows knowledge tags as Chinese chips, skipping unmapped English tags', async () => {
@@ -246,7 +253,8 @@ describe('problems page', () => {
     await flushPromises()
 
     await wrapper.find('input[type="search"]').setValue('two')
-    await wrapper.findAll('select')[1].setValue('easy')
+    // WP78 筛选行顺序:平台(0)/状态(1)/难度(2)/排序(3)
+    await wrapper.findAll('select')[2].setValue('easy')
     await wrapper.find('form').trigger('submit')
     await flushPromises()
 
@@ -305,7 +313,8 @@ describe('problems page', () => {
     expect(wrapper.findAll('.problems__row').length).toBe(4)
     const callsAfterLoad = listCalls
 
-    const statusSelect = wrapper.findAll('select')[2]
+    // WP78:状态下拉居筛选行第 2 个(平台(0)/状态(1))
+    const statusSelect = wrapper.findAll('select')[1]
     await statusSelect.setValue('AC')
     expect(wrapper.findAll('.problems__row').length).toBe(2)
     expect(wrapper.text()).toContain('ac-one')
@@ -326,17 +335,30 @@ describe('problems page', () => {
     expect(listCalls).toBe(callsAfterLoad)
   })
 
+  // WP78:「未通过(非AC)」第 5 档——TRIED/UNSOLVED/缺省 status 都保留,仅 AC 隐藏
+  it('NOT_AC status option keeps TRIED/UNSOLVED/missing rows and drops only AC', async () => {
+    mockListPage(STATUS_ROWS, false)
+    const wrapper = mount(ProblemsApp)
+    await flushPromises()
+
+    await wrapper.findAll('select')[1].setValue('NOT_AC')
+
+    expect(rowIds(wrapper)).toEqual(['tried-one', 'fresh-one'])
+    // 本地筛选激活:分页计数合并为 可见/总数
+    expect(wrapper.find('.pager__count').text()).toContain('2/4')
+  })
+
   it('notes that the status filter only applies to loaded items', async () => {
     mockListPage(STATUS_ROWS, false)
     const wrapper = mount(ProblemsApp)
     await flushPromises()
 
     expect(wrapper.find('.filter-note').exists()).toBe(false)
-    await wrapper.findAll('select')[2].setValue('AC')
+    await wrapper.findAll('select')[1].setValue('AC')
     expect(wrapper.find('.filter-note').exists()).toBe(true)
     expect(wrapper.find('.filter-note').text()).toContain('已加载条目')
 
-    await wrapper.findAll('select')[2].setValue('')
+    await wrapper.findAll('select')[1].setValue('')
     expect(wrapper.find('.filter-note').exists()).toBe(false)
   })
 
@@ -346,7 +368,7 @@ describe('problems page', () => {
     const wrapper = mount(ProblemsApp)
     await flushPromises()
 
-    await wrapper.findAll('select')[2].setValue('TRIED')
+    await wrapper.findAll('select')[1].setValue('TRIED')
 
     expect(wrapper.findAll('.problems__row').length).toBe(0)
     expect(wrapper.find('.state').text()).toContain('没有已加载条目匹配状态筛选')
@@ -357,7 +379,7 @@ describe('problems page', () => {
     const wrapper = mount(ProblemsApp)
     await flushPromises()
 
-    await wrapper.findAll('select')[2].setValue('TRIED')
+    await wrapper.findAll('select')[1].setValue('TRIED')
     expect(wrapper.findAll('.problems__row').length).toBe(1)
 
     await wrapper.findAll('button').find((btn) => btn.text() === '重置')!.trigger('click')
@@ -367,8 +389,34 @@ describe('problems page', () => {
   })
 
   // -----------------------------------------------------------------
-  // WP38/WP49:账号区(全部平台常驻;显式「登录/退出」按钮)
+  // WP38/WP49/WP78:账号弹层(全部平台常驻;显式「登录/退出」按钮;收进弹层)
   // -----------------------------------------------------------------
+
+  /** WP78:账号区收进弹层——先点 trigger 展开(行内类名沿用 .accounts__*)。 */
+  async function openAccountMenu(wrapper: ReturnType<typeof mount>): Promise<void> {
+    await wrapper.find('.account-menu .cq-popover__trigger').trigger('click')
+  }
+
+  it('keeps account rows inside a popover: closed by default, trigger toggles open/close', async () => {
+    mockListPage(ROWS, false)
+    handler = withAuthStatus(handler, [
+      { platform: 'leetcode', loggedIn: true, userId: null },
+      { platform: 'leetcodecn', loggedIn: false, userId: null },
+    ])
+    const wrapper = mount(ProblemsApp)
+    await flushPromises()
+
+    // 收纳:默认弹层关闭,首屏无平铺账号行;trigger 回显 已登录数/总数
+    expect(wrapper.find('.accounts__item').exists()).toBe(false)
+    const trigger = wrapper.find('.account-menu .cq-popover__trigger')
+    expect(trigger.text()).toContain('👤 账号 1/2')
+
+    await trigger.trigger('click')
+    expect(wrapper.findAll('.accounts__item').length).toBe(2)
+
+    await trigger.trigger('click')
+    expect(wrapper.find('.accounts__item').exists()).toBe(false)
+  })
 
   it('renders account rows for every platform with explicit login/logout buttons', async () => {
     mockListPage(ROWS, false)
@@ -378,6 +426,7 @@ describe('problems page', () => {
     ])
     const wrapper = mount(ProblemsApp)
     await flushPromises()
+    await openAccountMenu(wrapper)
 
     const rows = wrapper.findAll('.accounts__item')
     expect(rows.length).toBe(2)
@@ -396,9 +445,25 @@ describe('problems page', () => {
     ])
     const wrapper = mount(ProblemsApp)
     await flushPromises()
+    await openAccountMenu(wrapper)
 
     const row = wrapper.find('.accounts__item')
     expect(row.text()).toContain('alice')
+  })
+
+  it('suffixes logged-in platforms with a check badge in the toolbar platform dropdown', async () => {
+    mockListPage(ROWS, false)
+    handler = withAuthStatus(handler, [
+      { platform: 'leetcode', loggedIn: true, userId: null },
+      { platform: 'leetcodecn', loggedIn: false, userId: null },
+    ])
+    const wrapper = mount(ProblemsApp)
+    await flushPromises()
+
+    // WP78 工具栏行:平台下拉选项带登录徽标(✓),未登录平台照常可选可浏览
+    const options = wrapper.findAll('select')[0].findAll('option')
+    expect(options[0].text()).toContain('✓')
+    expect(options[1].text()).not.toContain('✓')
   })
 
   it('sends auth:login when clicking the login button of a logged-out platform', async () => {
@@ -414,6 +479,7 @@ describe('problems page', () => {
     }
     const wrapper = mount(ProblemsApp)
     await flushPromises()
+    await openAccountMenu(wrapper)
 
     await wrapper.findAll('.accounts__action')[1].trigger('click')
 
@@ -442,6 +508,7 @@ describe('problems page', () => {
     await flushPromises()
     expect(statusHits.value).toBe(1)
 
+    await openAccountMenu(wrapper)
     await wrapper.find('.accounts__action').trigger('click')
     expect(sends).toEqual([{ topic: TOPIC_AUTH_LOGOUT, payload: { platform: 'leetcode' } }])
 
@@ -471,6 +538,7 @@ describe('problems page', () => {
     const wrapper = mount(ProblemsApp)
     await flushPromises()
 
+    await openAccountMenu(wrapper)
     await wrapper.find('.accounts__action').trigger('click')
     window.__cqBridge!.emit({
       topic: TOPIC_AUTH_LOGIN_RESULT,
@@ -482,7 +550,7 @@ describe('problems page', () => {
   })
 
   // -----------------------------------------------------------------
-  // WP42:公司下拉与公司题单(能力探测式渲染)
+  // WP42/WP78:公司+期间收进「高级筛选」弹层(能力探测式渲染)
   // -----------------------------------------------------------------
 
   const COMPANIES = [
@@ -519,24 +587,30 @@ describe('problems page', () => {
     }
   }
 
-  it('renders the company dropdown only for company-capable platforms', async () => {
+  /** 打开「高级筛选」弹层(公司+期间收进弹层;能力平台才渲染 trigger)。 */
+  async function openAdvanced(wrapper: ReturnType<typeof mount>): Promise<void> {
+    await wrapper.find('.filter-bar__advanced .cq-popover__trigger').trigger('click')
+  }
+
+  it('renders the company dropdown inside the advanced popover only for company-capable platforms', async () => {
     handler = companyAwareHandler()
     const wrapper = mount(ProblemsApp)
     await flushPromises()
 
-    // 平台(0)/难度(1)/状态(2)/公司(3):leetcode 有公司能力 → 4 个下拉
-    const selects = wrapper.findAll('select')
-    expect(selects.length).toBe(4)
-    expect(selects[3].text()).toContain('全部公司')
-    expect(selects[3].text()).toContain('Amazon (40)')
-    expect(selects[3].text()).toContain('Google (30)')
-    // 未选公司:期间下拉不出现
-    expect(selects[3].text()).not.toContain('近 30 天')
+    await openAdvanced(wrapper)
 
-    // 切到无公司能力的平台:公司下拉隐藏,剩余 3 个下拉
-    await selects[0].setValue('codeforces')
+    const companySelect = wrapper.find('.filter-bar__company select')
+    expect(companySelect.exists()).toBe(true)
+    expect(companySelect.text()).toContain('全部公司')
+    expect(companySelect.text()).toContain('Amazon (40)')
+    expect(companySelect.text()).toContain('Google (30)')
+    // 未选公司:期间下拉不出现
+    expect(wrapper.find('.filter-bar__period').exists()).toBe(false)
+
+    // 切到无公司能力的平台:高级筛选弹层整体隐藏
+    await wrapper.findAll('select')[0].setValue('codeforces')
     await flushPromises()
-    expect(wrapper.findAll('select').length).toBe(3)
+    expect(wrapper.find('.filter-bar__advanced').exists()).toBe(false)
   })
 
   it('refetches with company and default period when a company is selected', async () => {
@@ -545,7 +619,8 @@ describe('problems page', () => {
     const wrapper = mount(ProblemsApp)
     await flushPromises()
 
-    await wrapper.findAll('select')[3].setValue('amazon')
+    await openAdvanced(wrapper)
+    await wrapper.find('.filter-bar__company select').setValue('amazon')
     await flushPromises()
 
     const last = listCalls[listCalls.length - 1]
@@ -559,10 +634,11 @@ describe('problems page', () => {
     const wrapper = mount(ProblemsApp)
     await flushPromises()
 
-    await wrapper.findAll('select')[3].setValue('amazon')
+    await openAdvanced(wrapper)
+    await wrapper.find('.filter-bar__company select').setValue('amazon')
     await flushPromises()
-    // 公司模式:平台(0)/难度(1)/状态(2)/公司(3)/期间(4)
-    const periodSelect = wrapper.findAll('select')[4]
+    const periodSelect = wrapper.find('.filter-bar__period select')
+    expect(periodSelect.exists()).toBe(true)
     expect(periodSelect.text()).toContain('近 30 天')
     expect(periodSelect.text()).toContain('全部时间')
 
@@ -580,7 +656,8 @@ describe('problems page', () => {
     const wrapper = mount(ProblemsApp)
     await flushPromises()
 
-    await wrapper.findAll('select')[3].setValue('amazon')
+    await openAdvanced(wrapper)
+    await wrapper.find('.filter-bar__company select').setValue('amazon')
     await flushPromises()
     expect(listCalls[listCalls.length - 1]).toContain('company=amazon')
 
@@ -598,7 +675,8 @@ describe('problems page', () => {
     await flushPromises()
 
     expect(wrapper.findAll('.filter-note').length).toBe(0)
-    await wrapper.findAll('select')[3].setValue('amazon')
+    await openAdvanced(wrapper)
+    await wrapper.find('.filter-bar__company select').setValue('amazon')
     await wrapper.find('input[type="search"]').setValue('two')
     await flushPromises()
 
@@ -612,7 +690,8 @@ describe('problems page', () => {
     const wrapper = mount(ProblemsApp)
     await flushPromises()
 
-    await wrapper.findAll('select')[3].setValue('amazon')
+    await openAdvanced(wrapper)
+    await wrapper.find('.filter-bar__company select').setValue('amazon')
     await flushPromises()
     expect(listCalls[listCalls.length - 1]).toContain('company=amazon')
 
@@ -623,7 +702,7 @@ describe('problems page', () => {
   })
 
   // -----------------------------------------------------------------
-  // WP57:题单下拉(力扣系平台;学习计划+我的题单两组;与公司下拉互斥)
+  // WP57/WP78:题单下拉(力扣系平台;学习计划+我的题单两组;与高级筛选互斥)
   // -----------------------------------------------------------------
 
   const STUDY_PLANS = [
@@ -681,7 +760,7 @@ describe('problems page', () => {
     const wrapper = mount(ProblemsApp)
     await flushPromises()
 
-    const field = wrapper.find('.filters__field--favorite')
+    const field = wrapper.find('.filter-bar__favorite')
     expect(field.exists()).toBe(true)
     expect(field.find('select').text()).toContain('全部题库')
     const groups = field.findAll('optgroup')
@@ -692,7 +771,7 @@ describe('problems page', () => {
     // 切到无题单能力的平台:下拉隐藏
     await wrapper.findAll('select')[0].setValue('codeforces')
     await flushPromises()
-    expect(wrapper.find('.filters__field--favorite').exists()).toBe(false)
+    expect(wrapper.find('.filter-bar__favorite').exists()).toBe(false)
   })
 
   it('hides the my-favorites optgroup when myFavorites degrades to empty', async () => {
@@ -700,7 +779,7 @@ describe('problems page', () => {
     const wrapper = mount(ProblemsApp)
     await flushPromises()
 
-    const groups = wrapper.findAll('.filters__field--favorite optgroup')
+    const groups = wrapper.findAll('.filter-bar__favorite optgroup')
     expect(groups.map((group) => group.attributes('label'))).toEqual(['学习计划'])
     expect(groups[0].text()).toContain('热题 100')
   })
@@ -711,13 +790,14 @@ describe('problems page', () => {
     const wrapper = mount(ProblemsApp)
     await flushPromises()
 
-    // 先选公司(带默认期间),再选题单 → favorite 传参,company/period 被清空
-    await wrapper.find('.filters__field--company select').setValue('amazon')
+    // 先选公司(高级筛选弹层内,带默认期间),再选题单 → favorite 传参,company/period 被清空
+    await openAdvanced(wrapper)
+    await wrapper.find('.filter-bar__company select').setValue('amazon')
     await flushPromises()
     expect(listCalls[listCalls.length - 1]).toContain('company=amazon')
     expect(listCalls[listCalls.length - 1]).toContain('period=thirty-days')
 
-    await wrapper.find('.filters__field--favorite select').setValue('top-100-liked')
+    await wrapper.find('.filter-bar__favorite select').setValue('top-100-liked')
     await flushPromises()
 
     const last = listCalls[listCalls.length - 1]
@@ -732,11 +812,12 @@ describe('problems page', () => {
     const wrapper = mount(ProblemsApp)
     await flushPromises()
 
-    await wrapper.find('.filters__field--favorite select').setValue('top-100-liked')
+    await wrapper.find('.filter-bar__favorite select').setValue('top-100-liked')
     await flushPromises()
     expect(listCalls[listCalls.length - 1]).toContain('favorite=top-100-liked')
 
-    await wrapper.find('.filters__field--company select').setValue('amazon')
+    await openAdvanced(wrapper)
+    await wrapper.find('.filter-bar__company select').setValue('amazon')
     await flushPromises()
 
     const last = listCalls[listCalls.length - 1]
@@ -750,7 +831,7 @@ describe('problems page', () => {
     const wrapper = mount(ProblemsApp)
     await flushPromises()
 
-    await wrapper.find('.filters__field--favorite select').setValue('top-100-liked')
+    await wrapper.find('.filter-bar__favorite select').setValue('top-100-liked')
     await wrapper.find('input[type="search"]').setValue('two')
     await flushPromises()
 
@@ -764,7 +845,7 @@ describe('problems page', () => {
     const wrapper = mount(ProblemsApp)
     await flushPromises()
 
-    await wrapper.find('.filters__field--favorite select').setValue('top-100-liked')
+    await wrapper.find('.filter-bar__favorite select').setValue('top-100-liked')
     await flushPromises()
     expect(listCalls[listCalls.length - 1]).toContain('favorite=top-100-liked')
 
@@ -894,7 +975,7 @@ describe('problems page', () => {
     await flushPromises()
 
     // 静默恢复后:门控不变(与登录态无关),下拉仍仅匿名平台,默认仍力扣中国;
-    // 仅账号区行更新登录态
+    // 仅账号区行更新登录态(弹层内)
     expect(refreshed.value).toBe(true)
     const select = wrapper.findAll('select')[0]
     expect(select.text()).toContain('力扣')
@@ -902,6 +983,7 @@ describe('problems page', () => {
     expect(select.text()).not.toContain('LeetCode')
     expect(select.element.value).toBe('leetcodecn')
     expect(listCalls[listCalls.length - 1]).toContain('platform=leetcodecn')
+    await openAccountMenu(wrapper)
     expect(wrapper.find('.accounts__item').text()).toContain('restored')
   })
 

@@ -18,8 +18,12 @@ export interface ProblemStatusFields {
   paidOnly?: boolean | null
 }
 
-/** 状态筛选值;'' = 不过滤(All)。本地过滤语义:仅作用于已加载项。 */
-export type ProblemStatusFilter = '' | ProblemStatus
+/**
+ * 状态筛选值;'' = 不过滤(All)。本地过滤语义:仅作用于已加载项。
+ * WP78:'NOT_AC' = 非 AC 档(TRIED+UNSOLVED 都保留),承接已删除的
+ * 「隐藏已解决」checkbox 语义;仅题库页选项清单消费,本地搜索页选项不动。
+ */
+export type ProblemStatusFilter = '' | ProblemStatus | 'NOT_AC'
 
 export type StatusIconKind = 'locked' | 'ac' | 'tried' | 'unsolved'
 
@@ -61,5 +65,7 @@ export function filterByStatus<T extends ProblemStatusFields>(
   filter: ProblemStatusFilter,
 ): T[] {
   if (filter === '') return items
+  // WP78:非 AC 档 = statusOf !== 'AC'(TRIED/UNSOLVED/缺省兜底均保留)
+  if (filter === 'NOT_AC') return items.filter((item) => statusOf(item) !== 'AC')
   return items.filter((item) => statusOf(item) === filter)
 }
