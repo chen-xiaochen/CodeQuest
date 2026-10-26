@@ -8,7 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import ProblemsApp from '../../src/pages/problems/App.vue'
-import { clearUserContestCache } from '../../src/lib/api'
+import { clearUserContestCache, type PlatformSummary } from '../../src/lib/api'
 import { resetGlobalBridgeHook } from '../../src/bridge/cq-bridge'
 
 type MockResponse = { status: number; body: unknown }
@@ -58,11 +58,11 @@ const RATING_ROWS = [
 function ratingAwareHandler(options: {
   userContest?: { rating: number | null; attendedContestsCount: number | null }
   refresh?: MockResponse
-  platforms?: Array<{ id: string; displayName: string }>
+  platforms?: PlatformSummary[]
   counts?: { list?: number; userContest?: number; refresh?: number }
   rows?: Array<Record<string, unknown>>
 } = {}): FetchHandler {
-  const platforms = options.platforms ?? [{ id: 'leetcode', displayName: 'LeetCode' }]
+  const platforms = options.platforms ?? [{ id: 'leetcode', displayName: 'LeetCode', anonymousBrowse: true }]
   return (url) => {
     if (url.startsWith('/api/platforms')) {
       return { status: 200, body: { platforms } }
@@ -317,8 +317,8 @@ describe('problems page rating (WP63)', () => {
     const urls: string[] = []
     const base = ratingAwareHandler({
       platforms: [
-        { id: 'leetcode', displayName: 'LeetCode' },
-        { id: 'leetcodecn', displayName: '力扣' },
+        { id: 'leetcode', displayName: 'LeetCode', anonymousBrowse: true },
+        { id: 'leetcodecn', displayName: '力扣', anonymousBrowse: true },
       ],
     })
     handler = (url) => {
@@ -387,8 +387,8 @@ describe('problems page rating (WP63)', () => {
   it('shows the contest rating badge on the current platform account row', async () => {
     handler = ratingAwareHandler({
       platforms: [
-        { id: 'leetcode', displayName: 'LeetCode' },
-        { id: 'leetcodecn', displayName: '力扣' },
+        { id: 'leetcode', displayName: 'LeetCode', anonymousBrowse: true },
+        { id: 'leetcodecn', displayName: '力扣', anonymousBrowse: true },
       ],
       userContest: { rating: 1567.5, attendedContestsCount: 12 },
     })
@@ -398,7 +398,7 @@ describe('problems page rating (WP63)', () => {
     const badge = wrapper.find('.accounts__rating')
     expect(badge.exists()).toBe(true)
     expect(badge.text()).toBe('竞赛分 1568')
-    // 徽标只出现在当前平台(默认 leetcode)行
+    // 徽标只出现在当前平台(WP77 起默认力扣中国)行
     expect(wrapper.findAll('.accounts__rating').length).toBe(1)
   })
 
@@ -406,8 +406,8 @@ describe('problems page rating (WP63)', () => {
     const counts = { userContest: 0 }
     handler = ratingAwareHandler({
       platforms: [
-        { id: 'leetcode', displayName: 'LeetCode' },
-        { id: 'leetcodecn', displayName: '力扣' },
+        { id: 'leetcode', displayName: 'LeetCode', anonymousBrowse: true },
+        { id: 'leetcodecn', displayName: '力扣', anonymousBrowse: true },
       ],
       userContest: { rating: 1800, attendedContestsCount: 3 },
       counts,
@@ -416,14 +416,14 @@ describe('problems page rating (WP63)', () => {
     await flushPromises()
     expect(counts.userContest).toBe(1)
 
-    // 切平台:竞赛分缓存随平台切换失效,重拉
-    await wrapper.findAll('select')[0].setValue('leetcodecn')
+    // 切平台:竞赛分缓存随平台切换失效,重拉(WP77:默认平台已显式为力扣中国,先切 leetcode)
+    await wrapper.findAll('select')[0].setValue('leetcode')
     await flushPromises()
     expect(counts.userContest).toBe(2)
     expect(wrapper.find('.accounts__rating').text()).toBe('竞赛分 1800')
 
     // 切回:同样重拉(单槽缓存,平台切换即失效)
-    await wrapper.findAll('select')[0].setValue('leetcode')
+    await wrapper.findAll('select')[0].setValue('leetcodecn')
     await flushPromises()
     expect(counts.userContest).toBe(3)
   })

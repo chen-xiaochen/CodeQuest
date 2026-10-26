@@ -53,7 +53,7 @@ function mockListPage(items: Array<Record<string, unknown>>, hasMore = true): vo
     if (url.startsWith('/api/platforms')) {
       return {
         status: 200,
-        body: { platforms: [{ id: 'leetcode', displayName: 'LeetCode' }, { id: 'leetcodecn', displayName: '力扣' }] },
+        body: { platforms: [{ id: 'leetcode', displayName: 'LeetCode', anonymousBrowse: true }, { id: 'leetcodecn', displayName: '力扣', anonymousBrowse: true }] },
       }
     }
     if (url.startsWith('/api/problems')) {
@@ -133,7 +133,7 @@ describe('problems page', () => {
     const pages = [ROWS, ROWS.map((row) => ({ ...row, remoteId: `${row.remoteId}-p2` }))]
     handler = (url) => {
       if (url.startsWith('/api/platforms')) {
-        return { status: 200, body: { platforms: [{ id: 'leetcode', displayName: 'LeetCode' }] } }
+        return { status: 200, body: { platforms: [{ id: 'leetcode', displayName: 'LeetCode', anonymousBrowse: true }] } }
       }
       if (url.startsWith('/api/problems')) {
         const offset = Number(new URLSearchParams(url.split('?')[1]).get('offset') ?? '0')
@@ -167,13 +167,14 @@ describe('problems page', () => {
     expect(sent.length).toBe(1)
     const envelope = JSON.parse(sent[0]) as { topic: string; payload: string }
     expect(envelope.topic).toBe('nav:openProblem')
-    expect(JSON.parse(envelope.payload)).toEqual({ platformId: 'leetcode', remoteId: 'two-sum' })
+    // WP77:默认平台显式优先力扣中国
+    expect(JSON.parse(envelope.payload)).toEqual({ platformId: 'leetcodecn', remoteId: 'two-sum' })
   })
 
   it('shows error state with backend error code', async () => {
     handler = (url) => {
       if (url.startsWith('/api/platforms')) {
-        return { status: 200, body: { platforms: [{ id: 'leetcode', displayName: 'LeetCode' }] } }
+        return { status: 200, body: { platforms: [{ id: 'leetcode', displayName: 'LeetCode', anonymousBrowse: true }] } }
       }
       if (url.startsWith('/api/problems')) {
         return { status: 401, body: { error: 'auth-expired', message: 'login required' } }
@@ -190,7 +191,7 @@ describe('problems page', () => {
     let listHits = 0
     handler = (url) => {
       if (url.startsWith('/api/platforms')) {
-        return { status: 200, body: { platforms: [{ id: 'leetcode', displayName: 'LeetCode' }] } }
+        return { status: 200, body: { platforms: [{ id: 'leetcode', displayName: 'LeetCode', anonymousBrowse: true }] } }
       }
       if (url.startsWith('/api/problems')) {
         listHits += 1
@@ -233,7 +234,7 @@ describe('problems page', () => {
     const calls: string[] = []
     handler = (url) => {
       if (url.startsWith('/api/platforms')) {
-        return { status: 200, body: { platforms: [{ id: 'leetcode', displayName: 'LeetCode' }] } }
+        return { status: 200, body: { platforms: [{ id: 'leetcode', displayName: 'LeetCode', anonymousBrowse: true }] } }
       }
       if (url.startsWith('/api/problems')) {
         calls.push(url)
@@ -290,7 +291,7 @@ describe('problems page', () => {
     let listCalls = 0
     handler = (url) => {
       if (url.startsWith('/api/platforms')) {
-        return { status: 200, body: { platforms: [{ id: 'leetcode', displayName: 'LeetCode' }] } }
+        return { status: 200, body: { platforms: [{ id: 'leetcode', displayName: 'LeetCode', anonymousBrowse: true }] } }
       }
       if (url.startsWith('/api/problems')) {
         listCalls += 1
@@ -497,8 +498,8 @@ describe('problems page', () => {
           status: 200,
           body: {
             platforms: [
-              { id: 'leetcode', displayName: 'LeetCode' },
-              { id: 'codeforces', displayName: 'Codeforces' },
+              { id: 'leetcode', displayName: 'LeetCode', anonymousBrowse: true },
+              { id: 'codeforces', displayName: 'Codeforces', anonymousBrowse: true },
             ],
           },
         }
@@ -645,9 +646,9 @@ describe('problems page', () => {
           status: 200,
           body: {
             platforms: [
-              { id: 'leetcode', displayName: 'LeetCode' },
-              { id: 'leetcodecn', displayName: '力扣' },
-              { id: 'codeforces', displayName: 'Codeforces' },
+              { id: 'leetcode', displayName: 'LeetCode', anonymousBrowse: true },
+              { id: 'leetcodecn', displayName: '力扣', anonymousBrowse: true },
+              { id: 'codeforces', displayName: 'Codeforces', anonymousBrowse: true },
             ],
           },
         }
@@ -779,10 +780,11 @@ describe('problems page', () => {
   // WP49:平台下拉门控 + 力扣中国回落 + 静默恢复 + 子视图切换
   // -----------------------------------------------------------------
 
+  // WP77 门控翻转:可见=anonymousBrowse 过滤(与登录态无关),COM 在此标 false 仅为验证过滤机制
   const GATE_PLATFORMS = [
-    { id: 'leetcode', displayName: 'LeetCode' },
-    { id: 'leetcodecn', displayName: '力扣' },
-    { id: 'codeforces', displayName: 'Codeforces' },
+    { id: 'leetcode', displayName: 'LeetCode', anonymousBrowse: false },
+    { id: 'leetcodecn', displayName: '力扣', anonymousBrowse: true },
+    { id: 'codeforces', displayName: 'Codeforces', anonymousBrowse: true },
   ]
 
   /** 门控用 handler:三平台 + 列表按 platform 参数回显;listCalls 记录列表请求。 */
@@ -800,56 +802,70 @@ describe('problems page', () => {
     }
   }
 
-  it('filters the platform dropdown to logged-in platforms only', async () => {
+  it('lists anonymous-browsable platforms in the dropdown regardless of login state', async () => {
     const listCalls: string[] = []
     handler = withAuthStatus(gateHandler(listCalls), [
       { platform: 'leetcode', loggedIn: true, userId: 'u1' },
-      { platform: 'leetcodecn', loggedIn: false, userId: null },
-      { platform: 'codeforces', loggedIn: true, userId: null },
-    ])
-    const wrapper = mount(ProblemsApp)
-    await flushPromises()
-
-    const select = wrapper.findAll('select')[0]
-    expect(select.text()).toContain('LeetCode')
-    expect(select.text()).toContain('Codeforces')
-    expect(select.text()).not.toContain('力扣')
-    expect(wrapper.find('.fallback-hint').exists()).toBe(false)
-    // 默认选中第一个已登录平台
-    expect(listCalls[0]).toContain('platform=leetcode')
-  })
-
-  it('falls back to 力扣中国 with a hint when no platform is logged in', async () => {
-    const listCalls: string[] = []
-    handler = withAuthStatus(gateHandler(listCalls), [
-      { platform: 'leetcode', loggedIn: false, userId: null },
       { platform: 'leetcodecn', loggedIn: false, userId: null },
       { platform: 'codeforces', loggedIn: false, userId: null },
     ])
     const wrapper = mount(ProblemsApp)
     await flushPromises()
 
+    // 全未登录(除 leetcode):匿名平台照常可见,非匿名(leetcode)被滤除;回落提示条已删除
     const select = wrapper.findAll('select')[0]
     expect(select.text()).toContain('力扣')
+    expect(select.text()).toContain('Codeforces')
     expect(select.text()).not.toContain('LeetCode')
-    expect(select.text()).not.toContain('Codeforces')
-    expect(wrapper.find('.fallback-hint').text()).toContain('当前无已登录平台,默认展示力扣中国')
+    expect(wrapper.find('.fallback-hint').exists()).toBe(false)
+    // 默认选中力扣中国(WP77 显式优先,不取第一可见项)
     expect(listCalls[0]).toContain('platform=leetcodecn')
   })
 
-  it('keeps all platforms when the auth status endpoint is unavailable', async () => {
+  it('defaults to 力扣中国 explicitly, not to the first logged-in platform', async () => {
+    const listCalls: string[] = []
+    const platforms = [
+      { id: 'codeforces', displayName: 'Codeforces', anonymousBrowse: true },
+      { id: 'leetcodecn', displayName: '力扣', anonymousBrowse: true },
+    ]
+    handler = withAuthStatus(
+      (url) => {
+        if (url.startsWith('/api/platforms')) {
+          return { status: 200, body: { platforms } }
+        }
+        if (url.startsWith('/api/problems')) {
+          listCalls.push(url)
+          const platform = new URLSearchParams(url.split('?')[1] ?? '').get('platform') ?? ''
+          return { status: 200, body: { platform, offset: 0, limit: 50, items: ROWS, hasMore: false } }
+        }
+        return undefined
+      },
+      [{ platform: 'codeforces', loggedIn: true, userId: 'cf_user' }],
+    )
+    const wrapper = mount(ProblemsApp)
+    await flushPromises()
+
+    // codeforces 已登录且居首,默认仍取力扣中国(旧语义会取 codeforces)
+    expect(listCalls[0]).toContain('platform=leetcodecn')
+    const select = wrapper.findAll('select')[0]
+    expect(select.element.value).toBe('leetcodecn')
+    expect(wrapper.find('.fallback-hint').exists()).toBe(false)
+  })
+
+  it('filters to anonymous platforms identically when the auth status endpoint is unavailable', async () => {
     handler = gateHandler()
     const wrapper = mount(ProblemsApp)
     await flushPromises()
 
+    // 端点失败不再影响门控(与登录态无关):仍仅匿名平台可见
     const select = wrapper.findAll('select')[0]
-    expect(select.text()).toContain('LeetCode')
     expect(select.text()).toContain('力扣')
     expect(select.text()).toContain('Codeforces')
+    expect(select.text()).not.toContain('LeetCode')
     expect(wrapper.find('.fallback-hint').exists()).toBe(false)
   })
 
-  it('re-gates platforms after the silent auth refresh restores a login', async () => {
+  it('does not re-gate after the silent auth refresh restores a login', async () => {
     const listCalls: string[] = []
     const refreshed = { value: false }
     handler = (url) => {
@@ -877,13 +893,15 @@ describe('problems page', () => {
     const wrapper = mount(ProblemsApp)
     await flushPromises()
 
-    // 静默恢复后:门控生效,下拉仅剩 LeetCode,默认选中并刷新列表
+    // 静默恢复后:门控不变(与登录态无关),下拉仍仅匿名平台,默认仍力扣中国;
+    // 仅账号区行更新登录态
     expect(refreshed.value).toBe(true)
     const select = wrapper.findAll('select')[0]
-    expect(select.text()).toContain('LeetCode')
-    expect(select.text()).not.toContain('力扣')
-    expect(wrapper.find('.fallback-hint').exists()).toBe(false)
-    expect(listCalls[listCalls.length - 1]).toContain('platform=leetcode')
+    expect(select.text()).toContain('力扣')
+    expect(select.text()).toContain('Codeforces')
+    expect(select.text()).not.toContain('LeetCode')
+    expect(select.element.value).toBe('leetcodecn')
+    expect(listCalls[listCalls.length - 1]).toContain('platform=leetcodecn')
     expect(wrapper.find('.accounts__item').text()).toContain('restored')
   })
 
@@ -953,7 +971,7 @@ function mockListPageHandler(url: string): { status: number; body: unknown } | u
   if (url.startsWith('/api/platforms')) {
     return {
       status: 200,
-      body: { platforms: [{ id: 'leetcode', displayName: 'LeetCode' }, { id: 'leetcodecn', displayName: '力扣' }] },
+      body: { platforms: [{ id: 'leetcode', displayName: 'LeetCode', anonymousBrowse: true }, { id: 'leetcodecn', displayName: '力扣', anonymousBrowse: true }] },
     }
   }
   if (url.startsWith('/api/problems')) {

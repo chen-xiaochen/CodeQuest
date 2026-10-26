@@ -9,6 +9,8 @@
 export interface PlatformSummary {
   id: string
   displayName: string
+  /** WP77:题目列表+题面两层均匿名可取才 true(缺省 false);门控翻转消费。 */
+  anonymousBrowse?: boolean
 }
 
 /** WP38:平台登录快照(/api/auth/status);WP48 起 userId 透传只读会话快照(未登录 null)。 */

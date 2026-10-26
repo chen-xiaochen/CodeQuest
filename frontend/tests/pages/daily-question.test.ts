@@ -10,7 +10,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import ProblemsApp from '../../src/pages/problems/App.vue'
 import ContestApp from '../../src/pages/contest/App.vue'
 import { resetGlobalBridgeHook } from '../../src/bridge/cq-bridge'
-import { clearUserContestCache } from '../../src/lib/api'
+import { clearUserContestCache, type PlatformSummary } from '../../src/lib/api'
 
 type MockResponse = { status: number; body: unknown }
 type FetchHandler = (
@@ -72,10 +72,10 @@ const DAILY_BODY = {
  * MockResponse 控制成功/失败/全 null)。
  */
 function problemsHandler(options: {
-  platforms?: Array<{ id: string; displayName: string }>
+  platforms?: PlatformSummary[]
   daily?: MockResponse
 } = {}): FetchHandler {
-  const platforms = options.platforms ?? [{ id: 'leetcodecn', displayName: '力扣' }]
+  const platforms = options.platforms ?? [{ id: 'leetcodecn', displayName: '力扣', anonymousBrowse: true }]
   return (url) => {
     if (url.startsWith('/api/platforms')) {
       return { status: 200, body: { platforms } }
@@ -142,7 +142,7 @@ describe('problems page daily question card (WP69)', () => {
   })
 
   it('does not render the card on non-cn platforms', async () => {
-    handler = problemsHandler({ platforms: [{ id: 'leetcode', displayName: 'LeetCode' }] })
+    handler = problemsHandler({ platforms: [{ id: 'leetcode', displayName: 'LeetCode', anonymousBrowse: true }] })
     const wrapper = mount(ProblemsApp)
     await flushPromises()
 
@@ -178,7 +178,7 @@ describe('problems page daily question card (WP69)', () => {
 
 const CONTEST_PLATFORMS = [
   { id: 'codeforces', displayName: 'CodeForces' },
-  { id: 'leetcodecn', displayName: '力扣' },
+  { id: 'leetcodecn', displayName: '力扣', anonymousBrowse: true },
 ]
 
 const LC_CONTESTS = [

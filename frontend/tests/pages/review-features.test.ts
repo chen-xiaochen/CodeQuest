@@ -113,7 +113,7 @@ function problemsHandler(options: {
   today?: unknown
   config?: MockResponse
 } = {}): FetchHandler {
-  const platforms = [{ id: 'leetcode', displayName: 'LeetCode' }]
+  const platforms = [{ id: 'leetcode', displayName: 'LeetCode', anonymousBrowse: true }]
   return (url) => {
     if (url.startsWith('/api/platforms')) {
       return { status: 200, body: { platforms } }
@@ -291,7 +291,7 @@ function statsHandler(options: {
         status: 200,
         body: {
           platforms: [
-            { id: 'leetcode', displayName: 'LeetCode' },
+            { id: 'leetcode', displayName: 'LeetCode', anonymousBrowse: true },
             { id: 'luogu', displayName: '洛谷' },
           ],
         },

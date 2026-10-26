@@ -79,7 +79,7 @@ import {
   type ProblemStatusFields,
   type ProblemStatusFilter,
 } from '../../lib/problemStatus'
-import { FALLBACK_PLATFORM_ID, filterPlatformsByAuth, pickDefaultPlatform } from './platformGate'
+import { filterAnonymousPlatforms, pickDefaultPlatform } from './platformGate'
 
 const PAGE_SIZE = 50
 const DIFFICULTY_OPTIONS = ['', 'easy', 'medium', 'hard'] as const
@@ -389,9 +389,6 @@ const loginPending = ref(false)
 
 const authItems = ref<AuthStatusItem[]>([])
 
-/** GET /api/auth/status 是否成功过——失败/未装配时不门控(展示全部平台)。 */
-const authKnown = ref(false)
-
 /** 账号区进行中的平台 id(登录或登出;期间全部按钮置灰防重复触发)。 */
 const authPending = ref('')
 
@@ -408,23 +405,11 @@ const accountRows = computed(() =>
   }),
 )
 
-/** 门控后的已登录平台(纯函数,可单测)。 */
-const filteredPlatforms = computed(() => filterPlatformsByAuth(platforms.value, authItems.value))
-
 /**
- * 平台下拉可见项:已登录平台;全未登录回落力扣中国(FALLBACK_PLATFORM_ID);
- * 登录快照不可用(端点失败/未装配)时不门控,展示全部平台。
+ * 平台下拉可见项(WP77 门控翻转,纯函数可单测):题目列表+题面两层均
+ * 匿名可取(anonymousBrowse===true)的平台,与登录态无关。
  */
-const visiblePlatforms = computed(() => {
-  if (!authKnown.value) return platforms.value
-  if (filteredPlatforms.value.length > 0) return filteredPlatforms.value
-  return platforms.value.filter((entry) => entry.id === FALLBACK_PLATFORM_ID)
-})
-
-/** 全未登录回落提示条。 */
-const showFallbackHint = computed(
-  () => authKnown.value && filteredPlatforms.value.length === 0,
-)
+const visiblePlatforms = computed(() => filterAnonymousPlatforms(platforms.value))
 
 /** 显式登录/退出按钮(WP49 替代点击整行切换):发既有 TOPIC_AUTH_LOGIN/LOGOUT。 */
 function handleAuthAction(row: { id: string; loggedIn: boolean }): void {
@@ -434,8 +419,8 @@ function handleAuthAction(row: { id: string; loggedIn: boolean }): void {
 }
 
 /**
- * 登录态变化后重校验平台选择:当前平台仍在可见清单则不动;否则切到
- * 门控默认项(已登录第一项/力扣中国兜底)并刷新公司与列表。
+ * 平台清单刷新后重校验选择(WP77:可见集与登录态无关,仅随能力清单变化):
+ * 当前平台仍可见则不动;否则切到默认项(力扣中国优先/第一项)并刷新公司与列表。
  */
 function revalidatePlatformSelection(): void {
   const visible = visiblePlatforms.value
@@ -462,18 +447,14 @@ async function reloadAuthAndPlatforms(): Promise<void> {
     fetchAuthStatus(),
   ])
   if (platformsResult.status === 'fulfilled') platforms.value = platformsResult.value
-  if (authResult.status === 'fulfilled') {
-    authItems.value = authResult.value
-    authKnown.value = true
-  }
+  if (authResult.status === 'fulfilled') authItems.value = authResult.value
   revalidatePlatformSelection()
 }
 
-/** WP48:静默恢复重启前登录态(POST /api/auth/refresh,不弹窗),成功后刷新门控。 */
+/** WP48:静默恢复重启前登录态(POST /api/auth/refresh,不弹窗),成功后刷新账号区。 */
 async function silentRestore(): Promise<void> {
   try {
     authItems.value = await requestAuthRefresh()
-    authKnown.value = true
     revalidatePlatformSelection()
   } catch {
     // 静默恢复失败(网络/端点未装配)保持 GET status 快照,不打扰用户
@@ -679,18 +660,15 @@ onMounted(async () => {
   detachLoginResult = bridge.on(TOPIC_AUTH_LOGIN_RESULT, handleLoginResult)
   detachLogoutResult = bridge.on(TOPIC_AUTH_LOGOUT_RESULT, handleLogoutResult)
 
-  // WP49 加载时序:先 GET status + 平台清单(瞬时渲染账号区与下拉)——
-  // status 失败不门控(authKnown=false);平台清单失败进错误态
+  // WP49/WP77 加载时序:先 GET status + 平台清单(瞬时渲染账号区与下拉)——
+  // status 失败仅账号区按未登录展示(门控与登录态无关);平台清单失败进错误态
   const [platformsResult, authResult] = await Promise.allSettled([
     fetchPlatforms(),
     fetchAuthStatus(),
   ])
   if (platformsResult.status === 'fulfilled') platforms.value = platformsResult.value
   else error.value = describeError(platformsResult.reason)
-  if (authResult.status === 'fulfilled') {
-    authItems.value = authResult.value
-    authKnown.value = true
-  }
+  if (authResult.status === 'fulfilled') authItems.value = authResult.value
   if (visiblePlatforms.value.length > 0) {
     platform.value = pickDefaultPlatform(visiblePlatforms.value)
     await Promise.all([refreshCompanies(), refreshFavorites()])
@@ -806,11 +784,6 @@ onUnmounted(() => {
 
     <!-- 平台题库子视图 -->
     <div v-show="subview === 'platform'" class="platform-view">
-      <!-- WP49:全未登录回落提示条 -->
-      <p v-if="showFallbackHint" class="fallback-hint">
-        当前无已登录平台,默认展示力扣中国;在上方账号区登录后即可切换其他平台。
-      </p>
-
       <!-- WP69:力扣 CN 今日题目横幅(非 CN/拉取失败/全 null 静默不渲染;点击开题面) -->
       <button
         v-if="showDailyQuestion && dailyQuestion"
@@ -1378,17 +1351,6 @@ onUnmounted(() => {
   color: var(--cq-accent);
   font-weight: 600;
   font-size: 11px;
-}
-
-/* WP49:全未登录回落提示条 */
-.fallback-hint {
-  margin: 0 0 10px;
-  padding: 8px 12px;
-  border: 1px solid var(--cq-accent);
-  border-radius: 8px;
-  background: var(--cq-panel);
-  color: var(--cq-accent);
-  font-size: 12px;
 }
 
 /* WP69:力扣 CN 今日题目横幅(常驻卡片,点击开题面;难度徽标复用 .diff-badge) */
