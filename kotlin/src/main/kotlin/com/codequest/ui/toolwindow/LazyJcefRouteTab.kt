@@ -14,8 +14,9 @@ import javax.swing.JComponent
 import javax.swing.JPanel
 
 /**
- * 惰性 JCEF 路由 tab(1.5.0):`<base>/<route>/?challengeId=<id>` 页面的通用壳,
- * 测试用例/提交记录两 tab 共用(原 ChallengeSubmissionsTab 泛化)。
+ * 惰性 JCEF 路由 tab(1.5.0):`<base>/<route>/` 页面的通用壳,测试用例/提交记录
+ * 两 tab 共用(原 ChallengeSubmissionsTab 泛化;WP80 起主工具窗三面板复用——
+ * challengeId 为空参时 URL 不追加 query)。
  *
  * - **惰性创建**:tab 组件先为空容器,首次切换到本 tab([onTabSelected])才创建
  *   JCEF 浏览器,避免从不查看的用户白付浏览器实例;
@@ -105,12 +106,20 @@ class LazyJcefRouteTab(
 
     /** `<base>/<route>/` + 可选 challengeId 过滤参数;服务未就绪时为 null。 */
     private fun pageUrl(): String? =
-        project.getService(CodeQuestHttpServerService::class.java).baseUrl?.let { base ->
+        project.getService(CodeQuestHttpServerService::class.java).baseUrl?.let { buildUrl(it, route, challengeId) }
+
+    companion object {
+        /** WP80:提取为纯函数供单测锁定——challengeId 空参不追加 query。 */
+        internal fun buildUrl(
+            base: String,
+            route: String,
+            challengeId: String?,
+        ): String =
             buildString {
                 append(base).append('/').append(route).append('/')
                 challengeId?.let { append("?challengeId=").append(encode(it)) }
             }
-        }
 
-    private fun encode(value: String): String = URLEncoder.encode(value, StandardCharsets.UTF_8)
+        private fun encode(value: String): String = URLEncoder.encode(value, StandardCharsets.UTF_8)
+    }
 }
