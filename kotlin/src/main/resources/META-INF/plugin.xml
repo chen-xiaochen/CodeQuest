@@ -10,16 +10,19 @@
 
     <!-- 1.9.0:首次上架 JetBrains Marketplace;完整历史见 CHANGELOG.md -->
     <change-notes><![CDATA[
-    1.9.0 — initial JetBrains Marketplace release, containing all features
-    accumulated through 1.9.0: problem favorites with star toggle, lazy-loaded
-    hints, run-all-example-tests in one click, LeetCode CN daily question banner
-    and contest history, problem list sorting (id/difficulty/rating) with
-    zerotrac difficulty ratings column and filters (status/knowledge
-    points/hide-solved), site submission history sync, spaced repetition review
-    scheduling (1/4/7/14/28/60 days), per-problem timer, last-problem session
-    restore, bilingual (CN/EN) problem lists, study plans with member/paid
-    markers, per-language code templates with ${challenge.packageName}, JCEF
-    webview tool window with tabs for statement / test cases / submissions.
+    1.10.0 — browse problems without signing in: all six platforms (LeetCode
+    .com, LeetCode CN, Codeforces, AtCoder, Luogu, HackerRank) now support
+    anonymous browsing. Behavior change: the platform picker lists every
+    platform that supports anonymous browsing, instead of only signed-in ones.
+    Problems page information-architecture redesign: a toolbar row plus a
+    filter row, with account pills and knowledge-point / advanced-filter /
+    rating-setting controls moved into popovers; the status filter gained a
+    fifth state ("Not AC"); sorting is now a dropdown with server-side id /
+    difficulty order. Problem statement page: "Add to review" and "Hints"
+    buttons became SVG icon buttons. The main tool window now creates JCEF
+    browsers lazily, only for the tab you open, so idle tabs no longer keep a
+    browser process alive. A first-run onboarding strip explains that no
+    login is needed to browse.
 
     See CHANGELOG.md for the complete version history.
     ]]></change-notes>
