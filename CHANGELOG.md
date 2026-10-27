@@ -1,3 +1,18 @@
+## 1.10.0 - 2026-10-27
+### Added
+- 免登录浏览(六平台匿名能力声明):SPI `PlatformInfo` 新增可选字段 `anonymousBrowse`(语义=题目列表与题面两层均匿名可取才 true,缺省 false 零破坏)——力扣 COM/CN、CodeForces、AtCoder、洛谷、HackerRank 六平台声明 true,`GET /api/platforms` PlatformDto 透传。双层匿名性 2026-10-26 curl 实测:leetcode.com `problemsetQuestionListV2` 匿名 200(4095 题)——推翻 M3 checklist(2026-08-16)「COM 列表 401」旧证(彼时 V1 端点时代,该端点现已在 COM 下线);CN 列表+题面 200/CF 11474 题/AtCoder 9843 题/洛谷 17838 题/HR 442 题均两层匿名可取。
+- 新用户引导条(OnboardingStrip):题库页首显「浏览无需登录 · 点题目看题面 · 一键开刷生成工作区 · 提交时再登录」,✕ 关闭写 localStorage `cq-problems-onboarded` 不再重现(重载/重启均不重现)。
+- 自写轻量弹层组件 CqPopover(Trigger+浮层):开合/Esc/点击外部关闭,aria-expanded+haspopup,`--cq-*` 主题变量,零新依赖——题库页知识点/高级筛选/评分设置/账号四弹层共用底座。
+- 筛选状态第 5 档「未通过(非AC)」(NOT_AC,本地过滤 statusOf!=='AC'),承接被删「隐藏已解决」checkbox 语义。
+### Changed
+- **题库页方案 A 信息架构重排**(首屏=一行工具栏+一行筛选+每日一题+列表,App.vue 拆 AccountMenu/FilterBar 两组件):
+  - 工具栏行:平台下拉/关键字搜索框(grow)/「👤 账号 N/6」弹层按钮——原首屏 6 个账号药丸收进 AccountMenu 弹层(6 平台行+竞赛分徽标+登录/退出+刷新评分,auth 桥与静默恢复逻辑不变仅收纳);
+  - 筛选行 FilterBar:状态(五档)/难度/题单三正式下拉+知识点(72 chips)/高级筛选(公司+期间降级收纳)/评分设置(显隐+着色+区间)三弹层+排序正式下拉五档(题号/难度带 `sortBy` 服务端重拉分页归零+旧档位回传;题单/公司模式禁用服务端档);
+  - **行为变化:平台下拉从「仅已登录平台」改为「全部支持匿名浏览的平台」**——全未登录也默认力扣中国直接浏览题库,不再出现「当前无已登录平台」回落提示条(竞赛页登录门控仍按登录态,留后续需求);
+  - 删除首屏内联控件:账号区平铺/tags fieldset(72 知识点 chips)/评分显隐与区间内联/排序循环钮/「隐藏已解决」checkbox(停读 localStorage `cq-problems-hide-solved`,评分显隐/着色键沿用);三条 filter-note 合并为一条动态文案。
+- 题面页 header 次级操作图标化:「加入复习」「提示」文字钮改内联 SVG 图标钮(repeat 双箭头/灯泡,currentColor 自绘 14×14 零图标库,26px 方框基座与★收藏成统一图标组);已排期态日期由按钮文案改 aria-label+title 双承载+accent 角标(示已在计划中);提示钮补 aria-expanded;「一键开刷」保持文字主按钮,徽标行/站外打开不动。
+- 主工具窗 JCEF 惰性化:题库/竞赛/统计三 tab 构造只挂空容器,tab 首次选中才创建 JCEF 浏览器(题库 tab 随工厂创建即建防首屏空白;题库 configure=导航桥+AuthLoginBridge 随首次创建挂接语义不变;URL 构建提取 buildUrl 纯函数,challengeId 空参不再追加 `?challengeId=` 尾巴)——未点开的 tab 不再常驻浏览器进程(runIde 沙箱实测:启动仅题库建实例,竞赛/统计 10+ 分钟零事件)。
+
 ## 1.9.0 - 2026-10-03
 ### Added
 - 题面页收藏星标(默认收藏夹写):header 星标两态按钮(空心☆/实心★,CSS 变量两态),点击乐观切换→`POST /api/favorite/toggle`→失败回滚+错误提示(401 auth-expired「请先登录」,其余透传),成功保持并写 localStorage 本地记忆(`cq-fav-{platform}-{remoteId}`)。协议实测注记(2026-10-03 双站):`questionData` 的 QuestionNode 无任何收藏态字段(isFavorited 类)→初始态按中性空心+本地记忆降级,不引入新查询协议;默认夹经 `favoritesLists` 定位——FavoriteNode 无 isDefaultFavorite 标记,按 `name=="Favorite"` 认定+fallback 首个含 idHash 夹(插件源 getUser 锁定),idHash 进程内 @Volatile 缓存;mutation `addQuestionToFavorite(questionId: String!…)` 实为 String! 非 ID!,未登录 CN 站走 errors 信封「用户未登录」(401 透传),ok=false/errors 抛领域异常(502);题目不在夹中移除视为幂等成功。
