@@ -1,3 +1,17 @@
+## 1.11.0 - 2026-12-08
+### Added
+- 题面页计时角标可点击开关(关闭后刷新仍保持关闭)。
+### Changed
+- 插件对外名称改为 **OJ Hub(刷题中心)**,插件图标与工具窗口图标换为六向枢纽图形;插件 ID(`com.codequest`)、包名与本地数据目录不变,已安装用户原地升级。
+- README 双语与 DESCRIPTION 按当前行为同步(安装方式改为 Marketplace 搜索安装,平台矩阵脚注更新)。
+- 依赖 `sqlite-jdbc` 升级到 3.54.1.0。
+### Fixed
+- 本地 HTTP API 增加来源校验:带 `Origin` 且非本机同源的请求返回 403,拦截浏览器跨源网页对本地写端点的调用。
+- 题库页快速切平台、提交记录页「加载更多」与刷新并发、竞赛页快速切换详情时,迟到的旧响应不再覆盖当前内容。
+- 题面页计时角标可点击开关,关闭后刷新仍保持关闭。
+### Removed
+- 过程文件(`task.md`、`PROGRESS.md`、`docs/plan`、`docs/superpowers`、`docs/archive`)与设计期 sqlite 不再纳入版本库。
+
 ## 1.10.0 - 2026-10-27
 ### Added
 - 免登录浏览(六平台匿名能力声明):SPI `PlatformInfo` 新增可选字段 `anonymousBrowse`(语义=题目列表与题面两层均匿名可取才 true,缺省 false 零破坏)——力扣 COM/CN、CodeForces、AtCoder、洛谷、HackerRank 六平台声明 true,`GET /api/platforms` PlatformDto 透传。双层匿名性 2026-10-26 curl 实测:leetcode.com `problemsetQuestionListV2` 匿名 200(4095 题)——推翻 M3 checklist(2026-08-16)「COM 列表 401」旧证(彼时 V1 端点时代,该端点现已在 COM 下线);CN 列表+题面 200/CF 11474 题/AtCoder 9843 题/洛谷 17838 题/HR 442 题均两层匿名可取。
