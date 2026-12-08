@@ -8,6 +8,7 @@ import {
   FALLBACK_PLATFORM_ID,
   filterAnonymousPlatforms,
   filterPlatformsByAuth,
+  isLeetCodeFamily,
   pickDefaultPlatform,
 } from '../../src/pages/problems/platformGate'
 import type { AuthStatusItem, PlatformSummary } from '../../src/lib/api'
@@ -72,5 +73,12 @@ describe('platformGate (WP77 门控翻转)', () => {
     // 旧语义(仅竞赛页仍用):全未登录清空——题库页已不再消费
     const loggedOut = PLATFORMS.map((entry) => auth(entry.id, false))
     expect(filterPlatformsByAuth(PLATFORMS, loggedOut)).toEqual([])
+  })
+
+  it('isLeetCodeFamily 仅对 leetcode 与 leetcodecn 返回 true', () => {
+    expect(isLeetCodeFamily('leetcode')).toBe(true)
+    expect(isLeetCodeFamily('leetcodecn')).toBe(true)
+    expect(isLeetCodeFamily('codeforces')).toBe(false)
+    expect(isLeetCodeFamily('atcoder')).toBe(false)
   })
 })

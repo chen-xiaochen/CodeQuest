@@ -40,28 +40,16 @@ export const PERIOD_OPTIONS = [
   { value: 'more-than-six-months', label: '半年以上' },
   { value: 'all', label: '全部时间' },
 ] as const
-
-/** 着色模式三选(默认分差;分差基准 = 用户竞赛分)。 */
-export const RATING_COLOR_MODES: Array<{ value: 'diff' | 'absolute' | 'off'; label: string }> = [
-  { value: 'diff', label: '分差' },
-  { value: 'absolute', label: '绝对' },
-  { value: 'off', label: '关闭' },
-]
 </script>
 
 <script setup lang="ts">
 import CqPopover from '../../components/CqPopover.vue'
 import type { CompanySummary, FavoritesResult } from '../../lib/api'
-import type { RatingColorMode } from '../../lib/lcRatingColor'
 import { LC_TAGS, lcTagName } from '../../lib/lcTags'
 import type { ProblemStatusFilter } from '../../lib/problemStatus'
 
-// 纯本地筛选状态(v-model 双向):状态(本地过滤)/评分显隐/着色/区间。
+// 纯本地筛选状态(v-model 双向):状态(本地过滤)。
 const statusFilter = defineModel<ProblemStatusFilter>('statusFilter', { required: true })
-const showRatingColumn = defineModel<boolean>('showRatingColumn', { required: true })
-const ratingColorMode = defineModel<RatingColorMode>('ratingColorMode', { required: true })
-const ratingMin = defineModel<string | number>('ratingMin', { required: true })
-const ratingMax = defineModel<string | number>('ratingMax', { required: true })
 
 // 变更需触发服务端行为的筛选状态(v-model + change 事件交父组件 reload)。
 const difficulty = defineModel<string>('difficulty', { required: true })
@@ -274,51 +262,8 @@ function toggleTag(slug: string): void {
       </select>
     </label>
 
-    <!-- WP78:评分设置弹层(列显隐/着色模式/区间;localStorage 键沿用,持久化在 App) -->
-    <CqPopover label="⚙ 评分设置" class="filter-bar__settings">
-      <div class="filter-bar__settings-body">
-        <label class="rating-ctrl__check">
-          <input v-model="showRatingColumn" type="checkbox" />
-          显示评分列
-        </label>
-        <template v-if="showRatingColumn">
-          <div class="rating-ctrl__chips" role="group" aria-label="评分着色模式">
-            <button
-              v-for="mode in RATING_COLOR_MODES"
-              :key="mode.value"
-              type="button"
-              class="rating-chip"
-              :class="{ 'rating-chip--on': ratingColorMode === mode.value }"
-              :aria-pressed="ratingColorMode === mode.value"
-              @click="ratingColorMode = mode.value"
-            >
-              {{ mode.label }}
-            </button>
-          </div>
-          <div class="rating-range" title="评分区间仅作用于已加载条目">
-            <input
-              v-model="ratingMin"
-              type="number"
-              min="0"
-              max="4000"
-              step="1"
-              placeholder="最低"
-              aria-label="评分下限"
-            />
-            <span class="rating-range__sep">–</span>
-            <input
-              v-model="ratingMax"
-              type="number"
-              min="0"
-              max="4000"
-              step="1"
-              placeholder="最高"
-              aria-label="评分上限"
-            />
-          </div>
-        </template>
-      </div>
-    </CqPopover>
+    <!-- 尾部插槽:由父组件挂载评分设置弹层 -->
+    <slot />
   </div>
 </template>
 
@@ -400,70 +345,6 @@ function toggleTag(slug: string): void {
 .filter-bar__advanced-note {
   margin: 0;
   font-size: 11px;
-  color: var(--cq-muted);
-}
-
-/* 评分设置弹层 */
-.filter-bar__settings-body {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 200px;
-}
-
-.rating-ctrl__check {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 12px;
-  color: var(--cq-fg);
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.rating-ctrl__chips {
-  display: inline-flex;
-  gap: 4px;
-}
-
-.rating-chip {
-  padding: 2px 8px;
-  border: 1px solid var(--cq-border);
-  border-radius: 999px;
-  background: var(--cq-panel-raised);
-  color: var(--cq-fg);
-  font-size: 11px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.rating-chip:hover {
-  border-color: var(--cq-accent);
-}
-
-.rating-chip--on {
-  background: var(--cq-accent);
-  border-color: var(--cq-accent);
-  color: var(--cq-accent-fg);
-}
-
-.rating-range {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.rating-range input {
-  width: 72px;
-  padding: 4px 6px;
-  border: 1px solid var(--cq-border);
-  border-radius: 6px;
-  background: var(--cq-panel-raised);
-  color: var(--cq-fg);
-  font-size: 12px;
-}
-
-.rating-range__sep {
   color: var(--cq-muted);
 }
 </style>

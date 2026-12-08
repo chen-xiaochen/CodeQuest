@@ -36,3 +36,8 @@ export function pickDefaultPlatform(visible: PlatformSummary[]): string {
   const cn = visible.find((entry) => entry.id === FALLBACK_PLATFORM_ID)
   return cn?.id ?? visible[0]?.id ?? FALLBACK_PLATFORM_ID
 }
+
+/** 判定是否为力扣系平台(国际站或力扣中国)。 */
+export function isLeetCodeFamily(platformId: string): boolean {
+  return platformId === 'leetcode' || platformId === 'leetcodecn'
+}
