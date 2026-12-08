@@ -10,7 +10,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import AppShell from '../../components/AppShell.vue'
 import { TOPIC_SUBMISSION_UPDATED, cqBridge } from '../../bridge/cq-bridge'
-import { ApiError, fetchPlatforms, syncSubmissions, type PlatformSummary } from '../../lib/api'
+import { describeError, fetchPlatforms, syncSubmissions, type PlatformSummary } from '../../lib/api'
 import { fetchStats, type StatsResult } from './stats-api'
 
 const bridge = cqBridge()
@@ -66,13 +66,6 @@ async function handleSync(): Promise<void> {
   } finally {
     syncing.value = false
   }
-}
-
-function describeError(cause: unknown): string {
-  if (cause instanceof ApiError) {
-    return `[${cause.code}] ${cause.message}`
-  }
-  return cause instanceof Error ? cause.message : String(cause)
 }
 
 async function load(): Promise<void> {
@@ -402,21 +395,6 @@ const trendHeight = (count: number): string => `${Math.round((count / trendMax.v
 .remote-sync__toast--error {
   border-color: var(--cq-danger);
   color: var(--cq-danger);
-}
-
-.state {
-  margin: 16px 0;
-  padding: 10px 12px;
-  border-radius: 8px;
-  font-size: 13px;
-  color: var(--cq-muted);
-  border: 1px dashed var(--cq-border);
-}
-
-.state--error {
-  color: var(--cq-danger);
-  border: 1px solid var(--cq-danger);
-  background: var(--cq-panel);
 }
 
 .state__retry {

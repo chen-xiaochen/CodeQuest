@@ -506,4 +506,45 @@ describe('submissions detail panel code view (WP40)', () => {
     expect(writeText).toHaveBeenCalledWith(KOTLIN_SNIPPET)
     expect(wrapper.find('.detail__copy').text()).toBe('已复制')
   })
+
+  it('drops a late load-more page when a bridge push reloads the list meanwhile', async () => {
+    let releaseMore = (): void => {}
+    const moreGate = new Promise<void>((resolve) => {
+      releaseMore = resolve
+    })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url.startsWith('/api/submissions?')) {
+          const offset = Number(new URLSearchParams(url.split('?')[1]).get('offset') ?? '0')
+          if (offset !== 0) {
+            await moreGate
+            return jsonResponse(200, { challengeId: null, offset, limit: 50, items: [submissionItem('stale-s2')], hasMore: false })
+          }
+          return jsonResponse(200, { challengeId: null, offset, limit: 50, items: [submissionItem('s-1')], hasMore: true })
+        }
+        return jsonResponse(404, { error: 'not-mocked' })
+      }),
+    )
+
+    const wrapper = mount(SubmissionsApp)
+    await flushPromises()
+    await wrapper.find('.pager__more').trigger('click')
+    await flushPromises()
+
+    window.__cqBridge!.emit({
+      topic: 'submission:updated',
+      payload: JSON.stringify({ challengeId: 'c-1', submissionId: 's-9', verdict: { type: 'Accepted' } }),
+    })
+    await flushPromises()
+    expect(wrapper.find('.pager__more').attributes('disabled')).toBeUndefined()
+
+    releaseMore()
+    await flushPromises()
+    const ids = wrapper.findAll('.submissions tbody tr').map((row) => row.text())
+    expect(ids.length).toBe(1)
+    expect(ids[0]).toContain('#remote-s-1')
+    expect(wrapper.text()).not.toContain('stale-s2')
+  })
 })

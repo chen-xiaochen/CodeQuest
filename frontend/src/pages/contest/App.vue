@@ -18,7 +18,7 @@ import { computed, onMounted, ref } from 'vue'
 import AppShell from '../../components/AppShell.vue'
 import { TOPIC_NAV_OPEN_PROBLEM, cqBridge } from '../../bridge/cq-bridge'
 import {
-  ApiError,
+  describeError,
   fetchAuthStatus,
   fetchContestDetail,
   fetchContestPlatforms,
@@ -77,13 +77,6 @@ const noneLoggedIn = computed(
 
 const hasPlatform = computed(() => visiblePlatforms.value.length > 0)
 
-function describeError(cause: unknown): string {
-  if (cause instanceof ApiError) {
-    return `[${cause.code}] ${cause.message}`
-  }
-  return cause instanceof Error ? cause.message : String(cause)
-}
-
 function formatStartTime(iso: string): string {
   return new Date(iso).toLocaleString('zh-CN', {
     year: 'numeric',
@@ -141,11 +134,15 @@ async function toggleDetail(contest: ContestSummary): Promise<void> {
   detailError.value = ''
   detailLoading.value = true
   try {
-    detail.value = await fetchContestDetail(platform.value, contest.remoteId)
+    const fetched = await fetchContestDetail(platform.value, contest.remoteId)
+    // 迟到守卫:期间已换行/收起,A 的响应不覆盖 B 槽
+    if (detailRemoteId.value !== contest.remoteId) return
+    detail.value = fetched
   } catch (cause) {
+    if (detailRemoteId.value !== contest.remoteId) return
     detailError.value = describeError(cause)
   } finally {
-    detailLoading.value = false
+    if (detailRemoteId.value === contest.remoteId) detailLoading.value = false
   }
 }
 
@@ -310,21 +307,6 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-.state {
-  margin: 16px 0;
-  padding: 10px 12px;
-  border-radius: 8px;
-  font-size: 13px;
-  color: var(--cq-muted);
-  border: 1px dashed var(--cq-border);
-}
-
-.state--error {
-  color: var(--cq-danger);
-  border: 1px solid var(--cq-danger);
-  background: var(--cq-panel);
-}
-
 .tabs {
   display: flex;
   gap: 6px;

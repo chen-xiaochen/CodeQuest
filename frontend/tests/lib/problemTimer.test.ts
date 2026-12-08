@@ -9,6 +9,7 @@ import {
   formatDuration,
   isAcceptedForProblem,
   isTimerEnabled,
+  setTimerEnabled,
 } from '../../src/lib/problemTimer'
 
 describe('formatDuration', () => {
@@ -161,5 +162,20 @@ describe('isTimerEnabled', () => {
     expect(isTimerEnabled(storageWith('0'))).toBe(false)
     expect(isTimerEnabled(storageWith('1'))).toBe(true)
     expect(isTimerEnabled(storageWith('false'))).toBe(true)
+  })
+
+  it('setTimerEnabled writes the same key and round-trips', () => {
+    const store = new Map<string, string>()
+    const storage = {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        store.set(key, value)
+      },
+    } as Storage
+    setTimerEnabled(false, storage)
+    expect(store.get(TIMER_ENABLED_KEY)).toBe('0')
+    expect(isTimerEnabled(storage)).toBe(false)
+    setTimerEnabled(true, storage)
+    expect(isTimerEnabled(storage)).toBe(true)
   })
 })

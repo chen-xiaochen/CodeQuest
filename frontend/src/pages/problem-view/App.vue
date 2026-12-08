@@ -29,6 +29,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import AppShell from '../../components/AppShell.vue'
 import { TOPIC_AUTH_LOGIN, TOPIC_AUTH_LOGIN_RESULT, TOPIC_CHALLENGE_CREATE, TOPIC_CHALLENGE_CREATE_RESULT, TOPIC_NAV_OPEN_URL, TOPIC_SUBMISSION_UPDATED, TOPIC_WEBVIEW_ZOOM, cqBridge } from '../../bridge/cq-bridge'
 import {
+  describeError,
   ApiError,
   addReviewProblem,
   fetchCustomCss,
@@ -44,7 +45,7 @@ import {
 } from '../../lib/api'
 import { difficultyClass } from '../../lib/difficulty'
 import { formatEpochDay } from '../../lib/epochDay'
-import { createProblemTimer, formatDuration, isAcceptedForProblem, isTimerEnabled } from '../../lib/problemTimer'
+import { createProblemTimer, formatDuration, isAcceptedForProblem, isTimerEnabled, setTimerEnabled } from '../../lib/problemTimer'
 import { renderStatement } from '../../lib/statement'
 
 const detail = ref<ProblemDetail | null>(null)
@@ -142,7 +143,7 @@ async function handleAddReview(): Promise<void> {
 }
 
 /** WP65:题目计时器(会话级,开关 localStorage `cq-problem-timer-enabled` 默认开)。 */
-const timerEnabled = isTimerEnabled()
+const timerEnabled = ref(isTimerEnabled())
 const problemTimer = createProblemTimer()
 const timerText = ref('00:00')
 /** AC 停表后的「本题耗时 xx」toast(短暂提示后自动消失)。 */
@@ -154,9 +155,23 @@ function refreshTimerText(): void {
   timerText.value = formatDuration(problemTimer.elapsedMs())
 }
 
+/** 点角标切换计时开关并落 localStorage(刷新后保持);开 → 已有题面则立即起表。 */
+function toggleTimer(): void {
+  timerEnabled.value = !timerEnabled.value
+  setTimerEnabled(timerEnabled.value)
+  if (!timerEnabled.value) {
+    if (timerTick !== null) {
+      clearInterval(timerTick)
+      timerTick = null
+    }
+  } else if (detail.value) {
+    startTimer()
+  }
+}
+
 /** 收到题面数据即重置起表(切题/刷新/登录重拉均按最新一次起表)。 */
 function startTimer(): void {
-  if (!timerEnabled) return
+  if (!timerEnabled.value) return
   problemTimer.start()
   refreshTimerText()
   if (timerTick === null) {
@@ -330,13 +345,6 @@ const renderedContentHtml = computed(() => {
   return renderStatement(content.value.content, content.value.contentFormat)
 })
 
-function describeError(cause: unknown): string {
-  if (cause instanceof ApiError) {
-    return `[${cause.code}] ${cause.message}`
-  }
-  return cause instanceof Error ? cause.message : String(cause)
-}
-
 async function load(): Promise<void> {
   if (!platform || !remoteId) return
   loading.value = true
@@ -469,10 +477,8 @@ onMounted(() => {
   void loadReviewState()
   detachLoginResult = cqBridge().on(TOPIC_AUTH_LOGIN_RESULT, handleLoginResult)
   detachCreateResult = cqBridge().on(TOPIC_CHALLENGE_CREATE_RESULT, handleCreateResult)
-  // WP65:计时器开着才订阅提交事件(关时不起表也不订阅,零开销)
-  if (timerEnabled) {
-    detachSubmissionUpdated = cqBridge().on(TOPIC_SUBMISSION_UPDATED, handleSubmissionUpdated)
-  }
+  // WP65:提交事件常订阅(开关关时未起表,处理函数直接返回;点角标可随时再开)
+  detachSubmissionUpdated = cqBridge().on(TOPIC_SUBMISSION_UPDATED, handleSubmissionUpdated)
 })
 
 let detachLoginResult: (() => void) | null = null
@@ -554,13 +560,18 @@ onUnmounted(() => {
         <p class="statement-header__meta">
           <span class="diff-badge" :class="difficultyClass(detail.difficulty)">{{ detail.difficulty }}</span>
           <span class="statement-header__source" :data-source="detail.source">{{ detail.source }}</span>
-          <!-- WP65:题目计时角标(会话级;AC 停表定格,切题重置) -->
-          <span
-            v-if="timerEnabled"
+          <!-- WP65:题目计时角标(会话级;AC 停表定格,切题重置;点按切换开关) -->
+          <button
+            type="button"
             class="statement-header__timer"
-            :class="{ 'statement-header__timer--stopped': !problemTimer.isRunning() && timerText !== '00:00' }"
-            title="本题用时(通过后定格)"
-          >{{ timerText }}</span>
+            :class="{
+              'statement-header__timer--stopped': timerEnabled && !problemTimer.isRunning() && timerText !== '00:00',
+              'statement-header__timer--off': !timerEnabled,
+            }"
+            :aria-pressed="timerEnabled"
+            :title="timerEnabled ? '本题用时(通过后定格),点击关闭计时' : '计时已关,点击开启'"
+            @click="toggleTimer"
+          >{{ timerEnabled ? timerText : '计时:关' }}</button>
           <button
             type="button"
             class="statement-header__start"
@@ -798,21 +809,6 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.state {
-  margin: 16px 0;
-  padding: 10px 12px;
-  border-radius: 8px;
-  font-size: 13px;
-  color: var(--cq-muted);
-  border: 1px dashed var(--cq-border);
-}
-
-.state--error {
-  color: var(--cq-danger);
-  border: 1px solid var(--cq-danger);
-  background: var(--cq-panel);
-}
-
 .state__retry {
   margin-left: 10px;
   padding: 2px 10px;
@@ -905,10 +901,17 @@ onUnmounted(() => {
   padding: 1px 8px;
   border: 1px solid var(--cq-border);
   border-radius: 6px;
+  background: none;
+  cursor: pointer;
   font-family: ui-monospace, 'JetBrains Mono', Consolas, monospace;
   font-variant-numeric: tabular-nums;
   font-size: 11px;
   color: var(--cq-muted);
+}
+
+.statement-header__timer--off {
+  border-style: dashed;
+  opacity: 0.6;
 }
 
 .statement-header__timer--stopped {
@@ -1043,31 +1046,6 @@ onUnmounted(() => {
   font-size: 11px;
   color: var(--cq-danger);
   overflow-wrap: anywhere;
-}
-
-.diff-badge {
-  display: inline-block;
-  padding: 1px 8px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 600;
-  color: #ffffff;
-}
-
-.diff-badge--easy {
-  background: var(--cq-diff-easy);
-}
-
-.diff-badge--medium {
-  background: var(--cq-diff-medium);
-}
-
-.diff-badge--hard {
-  background: var(--cq-diff-hard);
-}
-
-.diff-badge--other {
-  background: var(--cq-diff-other);
 }
 
 .solutions {

@@ -14,7 +14,7 @@ import { onMounted, onUnmounted, ref } from 'vue'
 import AppShell from '../../components/AppShell.vue'
 import { TOPIC_TESTRUN_LATEST, TOPIC_TESTRUN_RESULT, cqBridge } from '../../bridge/cq-bridge'
 import {
-  ApiError,
+  describeError,
   createTestCase,
   deleteTestCase,
   fetchTestCases,
@@ -34,13 +34,6 @@ const error = ref('')
 // ---------------------------------------------------------------------------
 // 列表
 // ---------------------------------------------------------------------------
-
-function describeError(cause: unknown): string {
-  if (cause instanceof ApiError) {
-    return `[${cause.code}] ${cause.message}`
-  }
-  return cause instanceof Error ? cause.message : String(cause)
-}
 
 async function load(): Promise<void> {
   if (!challengeId.value) return
@@ -334,21 +327,6 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.state {
-  margin: 16px 0;
-  padding: 10px 12px;
-  border-radius: 8px;
-  font-size: 13px;
-  color: var(--cq-muted);
-  border: 1px dashed var(--cq-border);
-}
-
-.state--error {
-  color: var(--cq-danger);
-  border: 1px solid var(--cq-danger);
-  background: var(--cq-panel);
-}
-
 .state__retry {
   margin-left: 10px;
   padding: 2px 10px;

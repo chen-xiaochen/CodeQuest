@@ -238,4 +238,43 @@ describe('contest page platform gate (WP50)', () => {
 
     expect(wrapper.findAll('.tabs__item').length).toBe(2)
   })
+
+  it('keeps the detail of the contest opened last when an earlier detail response arrives late', async () => {
+    let releaseFirst = (): void => {}
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve
+    })
+    const happy = happyHandler()
+    const detail = (remoteId: string, title: string) => ({
+      status: 200,
+      body: { ...CONTESTS[0], platform: 'codeforces', remoteId, problems: [{ remoteId: `${remoteId}-a`, index: 'A', title }], joinable: true },
+    })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        if (url === '/api/contest/1900?platform=codeforces') {
+          await firstGate
+          return jsonResponse(200, detail('1900', 'Late A').body)
+        }
+        if (url === '/api/contest/1899?platform=codeforces') {
+          return jsonResponse(200, detail('1899', 'Fresh B').body)
+        }
+        const result = happy(url, init)
+        return result ? jsonResponse(result.status, result.body) : jsonResponse(404, { error: 'not-mocked' })
+      }),
+    )
+
+    const wrapper = mount(ContestApp)
+    await flushPromises()
+    const toggles = wrapper.findAll('.contests__detail-toggle')
+    await toggles[0].trigger('click')
+    await toggles[1].trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.contests__problem-title').text()).toBe('Fresh B')
+
+    releaseFirst()
+    await flushPromises()
+    expect(wrapper.find('.contests__problem-title').text()).toBe('Fresh B')
+  })
 })

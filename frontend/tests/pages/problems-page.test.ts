@@ -1061,3 +1061,51 @@ function mockListPageHandler(url: string): { status: number; body: unknown } | u
   }
   return undefined
 }
+
+describe('problems page list race', () => {
+  it('ignores a late list response from the previous platform after switching platform', async () => {
+    let releaseFirst = (): void => {}
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve
+    })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url.startsWith('/api/platforms')) {
+          return jsonResponse(200, {
+            platforms: [
+              { id: 'leetcode', displayName: 'LeetCode', anonymousBrowse: true },
+              { id: 'leetcodecn', displayName: '力扣', anonymousBrowse: true },
+            ],
+          })
+        }
+        if (url.startsWith('/api/problems?')) {
+          const platform = new URLSearchParams(url.split('?')[1]).get('platform')
+          if (platform === 'leetcodecn') {
+            await firstGate
+            return jsonResponse(200, { platform, offset: 0, limit: 50, items: [ROWS[0]], hasMore: false })
+          }
+          return jsonResponse(200, {
+            platform,
+            offset: 0,
+            limit: 50,
+            items: [{ ...ROWS[1], remoteId: 'lc-only' }],
+            hasMore: false,
+          })
+        }
+        return jsonResponse(404, { error: 'not-mocked' })
+      }),
+    )
+
+    const wrapper = mount(ProblemsApp)
+    await flushPromises()
+    await wrapper.findAll('select')[0].setValue('leetcode')
+    await flushPromises()
+    expect(rowIds(wrapper)).toEqual(['lc-only'])
+
+    releaseFirst()
+    await flushPromises()
+    expect(rowIds(wrapper)).toEqual(['lc-only'])
+  })
+})

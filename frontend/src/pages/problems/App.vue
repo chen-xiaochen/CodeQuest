@@ -28,6 +28,7 @@ import {
   cqBridge,
 } from '../../bridge/cq-bridge'
 import {
+  describeError,
   ApiError,
   clearUserContestCache,
   fetchAuthStatus,
@@ -474,13 +475,6 @@ async function loadReviewBadgeCount(): Promise<void> {
   }
 }
 
-function describeError(cause: unknown): string {
-  if (cause instanceof ApiError) {
-    return `[${cause.code}] ${cause.message}`
-  }
-  return cause instanceof Error ? cause.message : String(cause)
-}
-
 /**
  * WP78:工具栏平台切换——显式 setter(不与 v-model 混用 @change,消除
  * 监听器挂接顺序对读到新旧值的影响;同 FilterBar 教训)。
@@ -492,6 +486,8 @@ function onPlatformSelect(event: Event): void {
 
 async function loadPage(append: boolean): Promise<void> {
   if (!platform.value) return
+  // 请求代次守卫:响应回来时已发出更新的请求(切平台/改筛选)则丢弃
+  const seq = ++listSeq
   loading.value = true
   error.value = ''
   errorCode.value = ''
@@ -512,16 +508,21 @@ async function loadPage(append: boolean): Promise<void> {
       limit: PAGE_SIZE,
       offset: offset.value,
     })
+    if (seq !== listSeq) return
     items.value = append ? [...items.value, ...result.items] : result.items
     hasMore.value = result.hasMore
     offset.value += result.items.length
   } catch (cause) {
+    if (seq !== listSeq) return
     error.value = describeError(cause)
     errorCode.value = cause instanceof ApiError ? cause.code : ''
   } finally {
-    loading.value = false
+    if (seq === listSeq) loading.value = false
   }
 }
+
+/** 列表请求代次(每次 loadPage 自增;迟到响应据此丢弃)。 */
+let listSeq = 0
 
 /**
  * WP42:按平台拉公司标签(能力探测式渲染)——/api/companies 404(平台无该能力)
@@ -1170,21 +1171,6 @@ onUnmounted(() => {
   cursor: default;
 }
 
-.state {
-  margin: 16px 0;
-  padding: 10px 12px;
-  border-radius: 8px;
-  font-size: 13px;
-  color: var(--cq-muted);
-  border: 1px dashed var(--cq-border);
-}
-
-.state--error {
-  color: var(--cq-danger);
-  border: 1px solid var(--cq-danger);
-  background: var(--cq-panel);
-}
-
 .problems {
   list-style: none;
   margin: 12px 0 0;
@@ -1329,56 +1315,4 @@ onUnmounted(() => {
   white-space: nowrap;
 }
 
-.diff-badge {
-  display: inline-block;
-  padding: 1px 8px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 600;
-  color: #ffffff;
-}
-
-.diff-badge--easy {
-  background: var(--cq-diff-easy);
-}
-
-.diff-badge--medium {
-  background: var(--cq-diff-medium);
-  color: #ffffff;
-}
-
-.diff-badge--hard {
-  background: var(--cq-diff-hard);
-}
-
-.diff-badge--other {
-  background: var(--cq-diff-other);
-}
-
-.pager {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: 12px;
-  font-size: 12px;
-  color: var(--cq-muted);
-}
-
-.pager__more {
-  padding: 4px 14px;
-  border: 1px solid var(--cq-border);
-  border-radius: 6px;
-  background: var(--cq-panel-raised);
-  color: var(--cq-fg);
-  cursor: pointer;
-}
-
-.pager__more:hover {
-  border-color: var(--cq-accent);
-}
-
-.pager__more:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
 </style>

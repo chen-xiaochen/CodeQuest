@@ -15,7 +15,7 @@ import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import AppShell from '../../components/AppShell.vue'
 import { TOPIC_SUBMISSION_UPDATED, cqBridge } from '../../bridge/cq-bridge'
 import {
-  ApiError,
+  describeError,
   fetchRemoteSubmissions,
   fetchSubmissionDetail,
   fetchSubmissions,
@@ -58,14 +58,9 @@ const challengeId = params.get('challengeId')?.trim() || ''
 // challengeId 定向视图不掺站内历史(其无 challenge 概念,保持纯本地现状)。
 const remoteEnabled = !challengeId
 
-function describeError(cause: unknown): string {
-  if (cause instanceof ApiError) {
-    return `[${cause.code}] ${cause.message}`
-  }
-  return cause instanceof Error ? cause.message : String(cause)
-}
-
 async function loadPage(append: boolean): Promise<void> {
+  // 请求代次守卫:桥推送 reload 与「加载更多」并发时,迟到的旧页丢弃
+  const seq = ++listSeq
   loading.value = true
   error.value = ''
   try {
@@ -74,22 +69,28 @@ async function loadPage(append: boolean): Promise<void> {
       limit: PAGE_SIZE,
       offset: offset.value,
     })
+    if (seq !== listSeq) return
     items.value = append ? [...items.value, ...result.items] : result.items
     hasMore.value = result.hasMore
     offset.value += result.items.length
-    await loadRemotePage()
+    await loadRemotePage(seq)
   } catch (cause) {
+    if (seq !== listSeq) return
     error.value = describeError(cause)
   } finally {
-    loading.value = false
+    if (seq === listSeq) loading.value = false
   }
 }
 
+/** 列表请求代次(每次 loadPage 自增;迟到响应据此丢弃)。 */
+let listSeq = 0
+
 /** 站内历史分页(与本地页同步推进);附属数据:失败静默降级纯本地视图。 */
-async function loadRemotePage(): Promise<void> {
+async function loadRemotePage(seq: number): Promise<void> {
   if (!remoteEnabled) return
   try {
     const result = await fetchRemoteSubmissions({ limit: PAGE_SIZE, offset: remoteOffset })
+    if (seq !== listSeq) return
     // 防御:缺 remoteId 的畸形条目丢弃(旧 mock/协议漂移不产生幻影行)
     const page = result.items.filter((r) => r != null && r.remoteId != null)
     remoteItems.value = [...remoteItems.value, ...page]
@@ -575,21 +576,6 @@ onUnmounted(() => {
   color: var(--cq-fg);
 }
 
-.state {
-  margin: 16px 0;
-  padding: 10px 12px;
-  border-radius: 8px;
-  font-size: 13px;
-  color: var(--cq-muted);
-  border: 1px dashed var(--cq-border);
-}
-
-.state--error {
-  color: var(--cq-danger);
-  border: 1px solid var(--cq-danger);
-  background: var(--cq-panel);
-}
-
 .state__retry {
   margin-left: 10px;
   padding: 2px 10px;
@@ -896,32 +882,6 @@ onUnmounted(() => {
   color: var(--cq-muted);
 }
 
-.pager {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: 12px;
-  font-size: 12px;
-  color: var(--cq-muted);
-}
-
-.pager__more {
-  padding: 4px 14px;
-  border: 1px solid var(--cq-border);
-  border-radius: 6px;
-  background: var(--cq-panel-raised);
-  color: var(--cq-fg);
-  cursor: pointer;
-}
-
-.pager__more:hover {
-  border-color: var(--cq-accent);
-}
-
-.pager__more:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
 /* 站内历史行:来源徽标 + 轻微底色区分本地行(亮暗走 CSS 变量)。 */
 .submissions__remote-badge {
   display: inline-block;

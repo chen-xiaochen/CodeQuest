@@ -193,7 +193,7 @@ describe('problem-view timer (WP65)', () => {
     expect(wrapper.find('.statement-header__timer').exists()).toBe(true)
   })
 
-  it('hides badge and never starts when disabled by localStorage flag', async () => {
+  it('shows an off badge and never starts when disabled by localStorage flag', async () => {
     localStorage.setItem('cq-problem-timer-enabled', '0')
     handler = (url) => {
       if (url.startsWith('/api/problem/two-sum') && !url.includes('/solutions')) {
@@ -208,12 +208,44 @@ describe('problem-view timer (WP65)', () => {
     const wrapper = mount(ProblemViewApp)
     await flushPromises()
 
-    // 关:角标不渲染
-    expect(wrapper.find('.statement-header__timer').exists()).toBe(false)
+    // 关:角标显示关态,不起表
+    expect(wrapper.find('.statement-header__timer').text()).toBe('计时:关')
+    await wait(1100)
+    expect(wrapper.find('.statement-header__timer').text()).toBe('计时:关')
 
     // 关:AC 命中也不起表/不停表(未起表,无 toast)
     emitSubmissionUpdated(acceptedPayload())
     await flushPromises()
     expect(wrapper.find('.timer-toast').exists()).toBe(false)
+  })
+
+  it('toggles the timer by clicking the badge and persists the flag', async () => {
+    handler = (url) => {
+      if (url.startsWith('/api/problem/two-sum') && !url.includes('/solutions')) {
+        return { status: 200, body: DETAIL }
+      }
+      if (url.includes('/solutions')) {
+        return { status: 200, body: { items: [] } }
+      }
+      return undefined
+    }
+
+    const wrapper = mount(ProblemViewApp)
+    await flushPromises()
+    await wait(1100)
+    expect(wrapper.find('.statement-header__timer').text()).not.toBe('00:00')
+
+    // 点角标关:落 localStorage,角标转关态并停跳
+    await wrapper.find('.statement-header__timer').trigger('click')
+    expect(localStorage.getItem('cq-problem-timer-enabled')).toBe('0')
+    const text = wrapper.find('.statement-header__timer').text()
+    await wait(1100)
+    expect(wrapper.find('.statement-header__timer').text()).toBe(text)
+
+    // 再点开:标志回 '1',重新起表
+    await wrapper.find('.statement-header__timer').trigger('click')
+    expect(localStorage.getItem('cq-problem-timer-enabled')).toBe('1')
+    await flushPromises()
+    expect(wrapper.find('.statement-header__timer').text()).toBe('00:00')
   })
 })

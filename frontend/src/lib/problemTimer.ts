@@ -80,3 +80,8 @@ export const TIMER_ENABLED_KEY = 'cq-problem-timer-enabled'
 export function isTimerEnabled(storage: Storage = window.localStorage): boolean {
   return storage.getItem(TIMER_ENABLED_KEY) !== '0'
 }
+
+/** 写开关('1' 开 / '0' 关),与 isTimerEnabled 读同一键。 */
+export function setTimerEnabled(enabled: boolean, storage: Storage = window.localStorage): void {
+  storage.setItem(TIMER_ENABLED_KEY, enabled ? '1' : '0')
+}
