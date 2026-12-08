@@ -1,43 +1,31 @@
 .DS_Store
 .idea/
-.bloop/
-.metals/
-node_modules/
-package-lock.json
-metals.sbt
-.bsp/
 .vscode/
-out/
-dist/*
-target/
-project/boot/
-project/plugins/project/
+node_modules/
 .history
 .cache
 .lib/
-testResources/apiTestData/*
-tempData/
-tools/*
-/jflex-1.9.1.jar
-/idea-flex.skeleton
-/flyway.user.toml
-/flyway.toml
-
-# Gradle (CodeQuest Kotlin rewrite)
+dist/*
 /build/
 /.gradle/
 
 # IntelliJ Platform Gradle plugin runIde sandbox / local IDE caches (WP11+)
 /.intellijPlatform/
 
-# CodeQuest webview frontend (WP12):依赖与构建产物不入库,CI 先 npm build 再 Gradle
+# OJ Hub webview frontend (WP12):依赖与构建产物不入库,CI 先 npm build 再 Gradle
 /frontend/node_modules/
 /frontend/dist/
 /kotlin/src/main/resources/webview/
-# 前端 lockfile 需要入库保证可复现安装(全局 package-lock.json 忽略规则的例外)
-!frontend/package-lock.json
 
 # 本地 agent/索引目录(WP33):harness 本地设置与代码索引不入库
 /.claude/
 /.codegraph/
 /.kotlin/
+
+# Git Bash 崩溃转储
+*.stackdump
+# 本地数据库不入库(用户数据在 ~/.codequest 或设置指定的文件夹)
+database/*.sqlite
+
+# 本地 harness 状态目录
+/.claude-state
