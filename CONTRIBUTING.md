@@ -75,6 +75,9 @@ chore!: remove legacy scala sources (WP33)
 ```
 
 - Types: `feat` / `fix` / `docs` / `chore` / `refactor` / `test` / `perf`; breaking changes add `!`.
+- Subject (first line): max 72 characters, stating only what changed.
+- Body: put background, verification steps, and change details here; wrap each line at
+  72 characters.
 - One logical change per commit; update `CHANGELOG.md` (Keep a Changelog format) for user-visible changes.
 - Commits are made locally and pushed by the maintainer (automation does not push).
 

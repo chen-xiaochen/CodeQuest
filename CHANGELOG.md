@@ -1,3 +1,14 @@
+## [Unreleased]
+### Added
+- 设置页「数据库文件夹」旁新增「打开文件夹」按钮，点击后在系统文件管理器中打开数据库所在目录（输入框为空时打开默认目录，目录不存在时先创建）。
+### Changed
+- 自动发布流程：新增 `.github/workflows/release.yml`，推送 `v*` tag 即自动执行测试、构建、上传 JetBrains Marketplace 并创建 GitHub Release；使用仓库 secret `JB_MARKETPLACE_TOKEN`，缺失密钥或 tag 与版本号不一致时中止发布。
+- 内部重构（行为零变化）：`LeetCodeApi.kt` 按域拆分为九个同包扩展函数文件，原文件仅保留公共请求底座与登录态查询。
+- 内部重构（行为零变化）：题库页抽出评分设置、题目列表、每日一题横幅三个组件，题面页抽出题解阅读器组件；力扣系平台判断收口到 `platformGate.ts` 的单一函数 `isLeetCodeFamily`。
+- 贡献与发版规范：`CONTRIBUTING.md` 明确提交标题与正文每行 72 字符上限，`docs/release-checklist.md` 同步插件名称与发版步骤；本地补齐 `v1.0.0`、`v1.2.0`–`v1.10.0` 共 16 个历史 tag。
+### Fixed
+- 测试用例页卸载时清理桥就绪轮询定时器，避免组件销毁后残留回调继续访问 `window` 导致前端测试间歇性失败。
+
 ## 1.11.0 - 2026-12-08
 ### Added
 - 题面页计时角标可点击开关(关闭后刷新仍保持关闭)。
