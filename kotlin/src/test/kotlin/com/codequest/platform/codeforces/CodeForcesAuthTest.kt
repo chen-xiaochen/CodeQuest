@@ -4,6 +4,7 @@ import com.codequest.core.model.AuthExpiredException
 import com.codequest.platform.leetcode.FakeOJTransport
 import com.codequest.platform.leetcode.InMemoryCredentialStore
 import com.codequest.spi.OJAuthPrompt
+import com.codequest.spi.parseCookieHeader
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -190,7 +191,7 @@ class CodeForcesAuthTest {
     @Test
     fun `cookie header parsing tolerates values with equals and junk lines`() {
         val parsed =
-            CodeForcesAuth.parseCookieHeader(
+            parseCookieHeader(
                 "JSESSIONID=abc==;  39ce7=tok; invalid-line; =novalue",
             )
         assertEquals(mapOf("JSESSIONID" to "abc==", "39ce7" to "tok"), parsed)

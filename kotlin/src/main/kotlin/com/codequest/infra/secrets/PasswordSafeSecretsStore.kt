@@ -15,8 +15,7 @@ import com.intellij.openapi.application.ApplicationManager
  * 故此处改用 `ApplicationManager.getApplication().getService(PasswordSafe::class.java)`
  * 与手写 serviceName,语义等价(PasswordSafe 本身仍是 application service)。
  *
- * 需要运行中的 IntelliJ 平台(OS 钥匙串 / 加密 KeePass 兜底),不做纯 JVM 单测;
- * 逻辑为薄委托,roundtrip 语义由 [EncryptedFileSecretsStore] 的同接口单测保证。
+ * 需要运行中的 IntelliJ 平台(OS 钥匙串 / 加密 KeePass 兜底),不做纯 JVM 单测。
  */
 class PasswordSafeSecretsStore(
     private val serviceName: String = SERVICE_NAME,

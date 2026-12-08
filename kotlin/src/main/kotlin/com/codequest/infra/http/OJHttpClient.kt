@@ -189,12 +189,6 @@ class OJHttpClient(
         url: String,
     ): List<Cookie> = cookieStorages[platform]?.get(URLBuilder(url).build()) ?: emptyList()
 
-    /** 导出 `a=1; b=2` 形式的 Cookie 请求头(供 JCEF 登录页等外部消费)。 */
-    suspend fun exportCookieHeader(
-        platform: PlatformId,
-        url: String,
-    ): String = cookiesFor(platform, url).joinToString("; ") { "${it.name}=${it.value}" }
-
     /**
      * 清空某平台的 CookieJar(退出登录);其他平台不受影响。
      * ktor 3.5 的 CookiesStorage 已无 cleanup(),改为丢弃该平台的 storage 与 client,

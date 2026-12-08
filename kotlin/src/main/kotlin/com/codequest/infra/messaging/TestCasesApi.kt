@@ -129,12 +129,6 @@ class TestCasesApi(
                 explicitNulls = false
             }
 
-        const val STATUS_OK = 200
-
-        const val STATUS_BAD_REQUEST = 400
-
-        const val STATUS_NOT_FOUND = 404
-
         const val CODE_BAD_REQUEST = "bad-request"
 
         const val CODE_NOT_FOUND = "not-found"

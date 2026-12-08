@@ -95,8 +95,6 @@ class AuthApi(
 
     private companion object {
         private val DEFAULT_JSON = Json { encodeDefaults = true }
-
-        private const val STATUS_OK = 200
     }
 }
 

@@ -8,10 +8,7 @@ import com.codequest.core.model.PlatformId
  * 语义沿用旧版 CodeEpiphany 的 `SensitiveDataStore`(key → secret 的
  * save/load/remove),差异只在 key 粒度固定为 `PlatformId`。
  *
- * 实现二选一:
- * - [PasswordSafeSecretsStore]:插件内默认,OS 钥匙串级加密(IntelliJ PasswordSafe);
- * - [EncryptedFileSecretsStore]:AES-GCM 加密文件,不依赖 IntelliJ 运行时,
- *   可在纯 JVM 单测中验证 roundtrip。
+ * 实现:[PasswordSafeSecretsStore],OS 钥匙串级加密(IntelliJ PasswordSafe)。
  */
 interface OJSecretsStore {
     /** 写入(覆盖)某平台凭据。 */

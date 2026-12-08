@@ -90,11 +90,6 @@ class RatingApi(
         /** explicitNulls 默认开:user-contest 双 null 显式出现在 JSON(前端判空简单)。 */
         val DEFAULT_JSON = Json { encodeDefaults = true }
 
-        const val STATUS_OK = 200
-        const val STATUS_BAD_REQUEST = 400
-        const val STATUS_NOT_FOUND = 404
-        const val STATUS_BAD_GATEWAY = 502
-
         const val CODE_BAD_REQUEST = "bad-request"
         const val CODE_UNKNOWN_PLATFORM = "unknown-platform"
         const val CODE_REFRESH_FAILED = "refresh-failed"

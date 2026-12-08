@@ -1,6 +1,7 @@
 package com.codequest.platform.leetcode
 
 import com.codequest.core.model.AuthExpiredException
+import com.codequest.spi.parseCookieHeader
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -174,7 +175,7 @@ class LeetCodeAuthTest {
     @Test
     fun `cookie header parsing tolerates base64 padding and whitespace`() {
         val parsed =
-            LeetCodeAuth.parseCookieHeader(
+            parseCookieHeader(
                 "LEETCODE_SESSION=abc==;  csrftoken=tok; invalid-line; =novalue",
             )
         assertEquals(mapOf("LEETCODE_SESSION" to "abc==", "csrftoken" to "tok"), parsed)

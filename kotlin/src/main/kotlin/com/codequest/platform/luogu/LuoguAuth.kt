@@ -6,6 +6,7 @@ import com.codequest.spi.LoginSession
 import com.codequest.spi.OJAuthPrompt
 import com.codequest.spi.OJCredentialStore
 import com.codequest.spi.OJTransport
+import com.codequest.spi.parseCookieHeader
 
 /**
  * 洛谷 cookie 登录(WP26):AuthCapable 实现。
@@ -95,17 +96,5 @@ class LuoguAuth(
 
     companion object {
         private const val UNKNOWN_USER = "unknown"
-
-        /** `_uid=123; _client_id=xxx` → map(cookie 值可含 `=`,按首个 `=` 切分)。 */
-        fun parseCookieHeader(header: String): Map<String, String> =
-            header
-                .split(';')
-                .mapNotNull { pair ->
-                    val trimmed = pair.trim()
-                    if (trimmed.isEmpty()) return@mapNotNull null
-                    val idx = trimmed.indexOf('=')
-                    if (idx <= 0) return@mapNotNull null
-                    trimmed.take(idx) to trimmed.substring(idx + 1)
-                }.toMap()
     }
 }

@@ -238,19 +238,6 @@ class ContestApi(
 
         private val DEFAULT_JSON = Json { encodeDefaults = true }
 
-        private const val MILLIS_PER_SECOND = 1000L
-
-        private const val DEFAULT_RETRY_AFTER_SECONDS = 1L
-
-        private const val STATUS_OK = 200
-        private const val STATUS_BAD_REQUEST = 400
-        private const val STATUS_UNAUTHORIZED = 401
-        private const val STATUS_FORBIDDEN = 403
-        private const val STATUS_NOT_FOUND = 404
-        private const val STATUS_INTERNAL_ERROR = 500
-        private const val STATUS_BAD_GATEWAY = 502
-        private const val STATUS_RATE_LIMITED = 429
-
         private const val MISSING_PLATFORM_PARAM = "missing required query param: platform"
 
         private const val CODE_BAD_REQUEST = "bad-request"

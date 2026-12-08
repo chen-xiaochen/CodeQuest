@@ -134,11 +134,6 @@ class SubmissionHistoryApi(
                 explicitNulls = false
             }
 
-        const val STATUS_OK = 200
-        const val STATUS_BAD_REQUEST = 400
-        const val STATUS_NOT_FOUND = 404
-        const val STATUS_BAD_GATEWAY = 502
-
         const val CODE_BAD_REQUEST = "bad-request"
         const val CODE_UNKNOWN_PLATFORM = "unknown-platform"
         const val CODE_UNSUPPORTED_PLATFORM = "unsupported-platform"

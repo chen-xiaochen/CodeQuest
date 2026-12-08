@@ -81,10 +81,6 @@ class DailyQuestionApi(
     private companion object {
         /** explicitNulls 开:降级态全 null 显式出现在 JSON(前端判空简单)。 */
         val DEFAULT_JSON = Json { encodeDefaults = true }
-
-        const val STATUS_OK = 200
-        const val STATUS_BAD_REQUEST = 400
-        const val STATUS_NOT_FOUND = 404
     }
 }
 

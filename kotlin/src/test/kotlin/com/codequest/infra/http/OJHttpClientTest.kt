@@ -128,13 +128,6 @@ class OJHttpClientTest {
         assertTrue("CFID=cf" in recorded[1].headers["Cookie"]!!, "clearCookies 误伤其他平台")
     }
 
-    @Test
-    fun `exportCookieHeader formats stored cookies`() = runBlocking {
-        client.updateCookies(leetcode, leetcodeUrl, mapOf("a" to "1", "b" to "2"))
-        val header = client.exportCookieHeader(leetcode, leetcodeUrl)
-        assertEquals("a=1; b=2", header)
-    }
-
     // -------------------------------------------------------------------
     // 错误 → 领域异常映射
     // -------------------------------------------------------------------

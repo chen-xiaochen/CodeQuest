@@ -162,12 +162,6 @@ class SubmissionsApi(
             }
         }
 
-    /** 毫秒 → 秒向上取整(Retry-After 头,至少 1 秒;与 SolutionsApi 同语义)。 */
-    private fun retryAfterSeconds(retryAfterMs: Long?): Long {
-        val millis = retryAfterMs ?: DEFAULT_RETRY_AFTER_SECONDS * MILLIS_PER_SECOND
-        return ((millis + MILLIS_PER_SECOND - 1) / MILLIS_PER_SECOND).coerceAtLeast(DEFAULT_RETRY_AFTER_SECONDS)
-    }
-
     private fun Json.encodeDto(dto: Any): String =
         when (dto) {
             is SubmissionListResponseDto -> encodeToString(SubmissionListResponseDto.serializer(), dto)
@@ -190,27 +184,7 @@ class SubmissionsApi(
 
         const val PROBLEM_ID_SEPARATOR = ':'
 
-        const val MILLIS_PER_SECOND = 1000L
-
-        const val DEFAULT_RETRY_AFTER_SECONDS = 1L
-
         const val RETRY_AFTER_HEADER = "Retry-After"
-
-        const val STATUS_OK = 200
-
-        const val STATUS_BAD_REQUEST = 400
-
-        const val STATUS_UNAUTHORIZED = 401
-
-        const val STATUS_FORBIDDEN = 403
-
-        const val STATUS_NOT_FOUND = 404
-
-        const val STATUS_INTERNAL_ERROR = 500
-
-        const val STATUS_BAD_GATEWAY = 502
-
-        const val STATUS_RATE_LIMITED = 429
 
         const val CODE_BAD_REQUEST = "bad-request"
 

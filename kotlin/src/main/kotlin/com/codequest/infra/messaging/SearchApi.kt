@@ -136,10 +136,6 @@ class SearchApi(
 
         /** WP37:本地库/SPI 均无会员标记前的 paidOnly 占位值(见 SearchItemDto.paidOnly KDoc)。 */
         private const val PAID_ONLY_UNAVAILABLE = false
-
-        private const val STATUS_OK = 200
-
-        private const val STATUS_BAD_REQUEST = 400
     }
 }
 

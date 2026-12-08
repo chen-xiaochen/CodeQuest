@@ -483,20 +483,10 @@ class ProblemApi(
             else -> throw IllegalArgumentException("unsupported dto: $dto")
         }
 
-    /** 毫秒 → 秒向上取整(Retry-After 头,至少 1 秒;平台未给重试建议时用默认值)。 */
-    private fun retryAfterSeconds(retryAfterMs: Long?): Long {
-        val millis = retryAfterMs ?: DEFAULT_RETRY_AFTER_SECONDS.times(MILLIS_PER_SECOND)
-        return ((millis + MILLIS_PER_SECOND - 1) / MILLIS_PER_SECOND).coerceAtLeast(DEFAULT_RETRY_AFTER_SECONDS)
-    }
-
     private companion object {
         private val LOGGER = Logger.getLogger(ProblemApi::class.java.name)
 
         private val DEFAULT_JSON = Json { encodeDefaults = true }
-
-        private const val MILLIS_PER_SECOND = 1000L
-
-        private const val DEFAULT_RETRY_AFTER_SECONDS = 1L
 
         private const val DEFAULT_LIMIT = 50
 
@@ -514,15 +504,6 @@ class ProblemApi(
 
         private const val SOURCE_CACHE = "cache"
         private const val SOURCE_REMOTE = "remote"
-
-        private const val STATUS_OK = 200
-        private const val STATUS_BAD_REQUEST = 400
-        private const val STATUS_UNAUTHORIZED = 401
-        private const val STATUS_FORBIDDEN = 403
-        private const val STATUS_NOT_FOUND = 404
-        private const val STATUS_INTERNAL_ERROR = 500
-        private const val STATUS_BAD_GATEWAY = 502
-        private const val STATUS_RATE_LIMITED = 429
 
         private const val CODE_BAD_REQUEST = "bad-request"
         private const val CODE_UNKNOWN_PLATFORM = "unknown-platform"

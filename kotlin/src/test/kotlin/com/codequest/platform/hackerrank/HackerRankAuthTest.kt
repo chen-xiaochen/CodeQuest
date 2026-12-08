@@ -5,6 +5,7 @@ import com.codequest.core.model.OJException
 import com.codequest.platform.leetcode.FakeOJTransport
 import com.codequest.platform.leetcode.InMemoryCredentialStore
 import com.codequest.spi.OJAuthPrompt
+import com.codequest.spi.parseCookieHeader
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -195,7 +196,7 @@ class HackerRankAuthTest {
     @Test
     fun `cookie header parsing tolerates values with equals and junk lines`() {
         val parsed =
-            HackerRankAuth.parseCookieHeader(
+            parseCookieHeader(
                 "_hr=1;  remember_me=abc==; invalid-line; =novalue",
             )
         assertEquals(mapOf("_hr" to "1", "remember_me" to "abc=="), parsed)

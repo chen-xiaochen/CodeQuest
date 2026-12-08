@@ -132,10 +132,6 @@ class StatisticsApi(
 
         /** days 上限,与 core MAX_WINDOW_DAYS 对齐。 */
         const val MAX_DAYS = 731
-
-        const val STATUS_OK = 200
-
-        const val STATUS_BAD_REQUEST = 400
     }
 }
 
