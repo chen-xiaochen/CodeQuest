@@ -6,6 +6,7 @@ import com.codequest.core.workspace.WorkspaceLanguage
 import com.codequest.infra.db.DatabaseFolders
 import com.codequest.infra.i18n.PluginBundle
 import com.codequest.infra.settings.CodeQuestSettings
+import com.intellij.ide.actions.RevealFileAction
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
 import com.intellij.openapi.options.Configurable
@@ -106,7 +107,8 @@ class CodeQuestSettingsConfigurable(
 
         return panel {
             row(PluginBundle.message("settings.databaseFolder.label")) {
-                cell(field).align(Align.FILL)
+                cell(field).resizableColumn().align(Align.FILL)
+                button(PluginBundle.message("settings.databaseFolder.openFolder")) { openDatabaseFolder() }
             }
             row {
                 comment(
@@ -237,6 +239,20 @@ class CodeQuestSettingsConfigurable(
         templateArea = null
         cssArea = null
         drafts = null
+    }
+
+    /** 用系统文件管理器打开当前数据库文件夹(空串回退默认目录,目录不存在时先创建,异常仅记日志)。 */
+    private fun openDatabaseFolder() {
+        val raw = folderField?.text?.trim().orEmpty()
+        runCatching {
+            val folder = requireNotNull(DatabaseFolders.databaseFile(raw).parent)
+            Files.createDirectories(folder)
+            RevealFileAction.openDirectory(folder)
+        }.onFailure { error ->
+            Logger
+                .getInstance(CodeQuestSettingsConfigurable::class.java)
+                .warn("Failed to open database folder: $error")
+        }
     }
 
     /**
