@@ -17,9 +17,3 @@ export function renderMathToString(tex: string, displayMode = false): string {
     output: 'html',
   })
 }
-
-/** 渲染到容器元素(替换其子内容)。 */
-export function renderMath(el: HTMLElement | null, tex: string, displayMode = false): void {
-  if (!el) return
-  el.innerHTML = renderMathToString(tex, displayMode)
-}

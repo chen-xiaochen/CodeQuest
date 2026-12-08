@@ -12,7 +12,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { TOPIC_NAV_OPEN_PROBLEM, cqBridge } from '../../bridge/cq-bridge'
 import {
-  ApiError,
+  describeError,
   fetchPlatforms,
   fetchSearch,
   fetchTags,
@@ -63,13 +63,6 @@ const hasFilters = computed(
 
 /** WP37:本地过滤后的可见行(仅作用于已加载项;不发请求、不影响分页游标)。 */
 const visibleItems = computed(() => filterByStatus(items.value, statusFilter.value))
-
-function describeError(cause: unknown): string {
-  if (cause instanceof ApiError) {
-    return `[${cause.code}] ${cause.message}`
-  }
-  return cause instanceof Error ? cause.message : String(cause)
-}
 
 async function loadPage(append: boolean): Promise<void> {
   loading.value = true
@@ -394,21 +387,6 @@ onMounted(async () => {
   color: var(--cq-muted);
 }
 
-.state {
-  margin: 16px 0;
-  padding: 10px 12px;
-  border-radius: 8px;
-  font-size: 13px;
-  color: var(--cq-muted);
-  border: 1px dashed var(--cq-border);
-}
-
-.state--error {
-  color: var(--cq-danger);
-  border: 1px solid var(--cq-danger);
-  background: var(--cq-panel);
-}
-
 .results {
   list-style: none;
   margin: 12px 0 0;
@@ -574,56 +552,4 @@ onMounted(async () => {
   white-space: nowrap;
 }
 
-.diff-badge {
-  display: inline-block;
-  padding: 1px 8px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 600;
-  color: #ffffff;
-}
-
-.diff-badge--easy {
-  background: var(--cq-diff-easy);
-}
-
-.diff-badge--medium {
-  background: var(--cq-diff-medium);
-  color: #ffffff;
-}
-
-.diff-badge--hard {
-  background: var(--cq-diff-hard);
-}
-
-.diff-badge--other {
-  background: var(--cq-diff-other);
-}
-
-.pager {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: 12px;
-  font-size: 12px;
-  color: var(--cq-muted);
-}
-
-.pager__more {
-  padding: 4px 14px;
-  border: 1px solid var(--cq-border);
-  border-radius: 6px;
-  background: var(--cq-panel-raised);
-  color: var(--cq-fg);
-  cursor: pointer;
-}
-
-.pager__more:hover {
-  border-color: var(--cq-accent);
-}
-
-.pager__more:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
 </style>

@@ -78,6 +78,13 @@ export class ApiError extends Error {
     this.code = code
   }
 }
+/** 统一错误文案:ApiError 带 code 前缀,其余取 message/String。 */
+export function describeError(cause: unknown): string {
+  if (cause instanceof ApiError) {
+    return `[${cause.code}] ${cause.message}`
+  }
+  return cause instanceof Error ? cause.message : String(cause)
+}
 
 async function getJson<T>(path: string): Promise<T> {
   const response = await fetch(path, { headers: { Accept: 'application/json' } })
@@ -101,7 +108,7 @@ async function sendJson<T>(
   return unwrap<T>(response)
 }
 
-async function unwrap<T>(response: Response): Promise<T> {
+export async function unwrap<T>(response: Response): Promise<T> {
   if (!response.ok) {
     let code = 'http-error'
     let message = `HTTP ${response.status}`

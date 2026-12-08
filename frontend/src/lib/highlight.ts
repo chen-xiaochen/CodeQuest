@@ -70,15 +70,3 @@ function escapeHtml(text: string): string {
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
 }
-
-/** 渲染到容器元素(便捷路径,输出包一层 pre>code.hljs)。 */
-export function renderCode(el: HTMLElement | null, code: string, language?: string): void {
-  if (!el) return
-  const pre = document.createElement('pre')
-  pre.className = 'hljs'
-  const node = document.createElement('code')
-  node.className = language ? `language-${language}` : ''
-  node.innerHTML = highlightCode(code, language)
-  pre.appendChild(node)
-  el.replaceChildren(pre)
-}

@@ -5,7 +5,7 @@
  * 错误统一抛 [ApiError](复用 lib/api 的错误类型,保持各页一致)。
  * stats 页目前是唯一消费方,故类型与客户端收在本页目录,不进公共 lib/api.ts。
  */
-import { ApiError } from '../../lib/api'
+import { unwrap } from '../../lib/api'
 
 export interface StatsSummary {
   totalSubmissions: number
@@ -55,17 +55,5 @@ export async function fetchStats(query: StatsQuery = {}): Promise<StatsResult> {
   }
   const suffix = Array.from(params.keys()).length > 0 ? `?${params.toString()}` : ''
   const response = await fetch(`/api/stats${suffix}`, { headers: { Accept: 'application/json' } })
-  if (!response.ok) {
-    let code = 'http-error'
-    let message = `HTTP ${response.status}`
-    try {
-      const body = (await response.json()) as { error?: string; message?: string }
-      code = body.error ?? code
-      message = body.message ?? message
-    } catch {
-      // 非 JSON 错误体:保留 HTTP 状态文案
-    }
-    throw new ApiError(response.status, code, message)
-  }
-  return (await response.json()) as StatsResult
+  return unwrap<StatsResult>(response)
 }

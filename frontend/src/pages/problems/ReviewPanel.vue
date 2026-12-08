@@ -12,7 +12,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { TOPIC_NAV_OPEN_PROBLEM, cqBridge } from '../../bridge/cq-bridge'
 import {
-  ApiError,
+  describeError,
   completeReviewProblem,
   fetchReviewConfig,
   fetchReviewToday,
@@ -45,13 +45,6 @@ const groups = computed(() => [
   { key: 'today', label: '今日', rows: today.value },
   { key: 'upcoming', label: '未来', rows: upcoming.value },
 ])
-
-function describeError(cause: unknown): string {
-  if (cause instanceof ApiError) {
-    return `[${cause.code}] ${cause.message}`
-  }
-  return cause instanceof Error ? cause.message : String(cause)
-}
 
 async function load(): Promise<void> {
   loading.value = true
@@ -230,19 +223,9 @@ onMounted(() => {
 </template>
 
 <style scoped>
+/* 共享 .state 之外的本面板间距 */
 .state {
   margin: 12px 0;
-  padding: 10px 12px;
-  border-radius: 8px;
-  font-size: 13px;
-  color: var(--cq-muted);
-  border: 1px dashed var(--cq-border);
-}
-
-.state--error {
-  color: var(--cq-danger);
-  border: 1px solid var(--cq-danger);
-  background: var(--cq-panel);
 }
 
 .state__retry {
@@ -401,31 +384,6 @@ onMounted(() => {
 .review-row__done:disabled {
   opacity: 0.55;
   cursor: default;
-}
-
-.diff-badge {
-  display: inline-block;
-  padding: 1px 8px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 600;
-  color: #ffffff;
-}
-
-.diff-badge--easy {
-  background: var(--cq-diff-easy);
-}
-
-.diff-badge--medium {
-  background: var(--cq-diff-medium);
-}
-
-.diff-badge--hard {
-  background: var(--cq-diff-hard);
-}
-
-.diff-badge--other {
-  background: var(--cq-diff-other);
 }
 
 /* 间隔配置 */
