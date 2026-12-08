@@ -1,6 +1,6 @@
-# Contributing to CodeQuest
+# Contributing to OJ Hub
 
-Thanks for your interest in improving CodeQuest! This is a Kotlin + Gradle project (a fork of
+Thanks for your interest in improving OJ Hub! This is a Kotlin + Gradle project (a fork of
 LeetCode Epiphany, Apache-2.0) targeting IntelliJ Platform 2026.2+.
 
 ## Development environment
@@ -80,7 +80,7 @@ chore!: remove legacy scala sources (WP33)
 
 ## Reporting issues
 
-Open an issue at https://github.com/chen-xiaochen/CodeEpiphany/issues with your IDE version,
+Open an issue at https://github.com/chen-xiaochen/CodeQuest/issues with your IDE version,
 plugin version, and the relevant excerpt from `idea.log`.
 
 ## License

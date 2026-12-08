@@ -48,7 +48,7 @@ async function probeHealth(): Promise<void> {
 
 <template>
   <main class="landing">
-    <h1>CodeQuest Webview</h1>
+    <h1>OJ Hub Webview</h1>
     <p class="landing__sub">
       六页面入口 · 主题自适应 · highlight.js + KaTeX(本地)
     </p>

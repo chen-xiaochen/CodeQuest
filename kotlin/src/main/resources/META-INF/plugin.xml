@@ -1,28 +1,25 @@
 <idea-plugin>
     <id>com.codequest</id>
-    <name>CodeQuest</name>
-    <vendor email="894259167@qq.com">CodeQuest Team</vendor>
+    <name>OJ Hub</name>
+    <vendor email="894259167@qq.com">OJ Hub Team</vendor>
     <description><![CDATA[
-    CodeQuest is a competitive programming assistant for JetBrains IDEs.
+    OJ Hub (刷题中心) is a competitive programming assistant for JetBrains IDEs.
     Query problems, browse statements, submit solutions and track statistics
     across LeetCode, LeetCode CN, CodeForces, AtCoder, Luogu and HackerRank.
     ]]></description>
 
     <!-- 1.9.0:首次上架 JetBrains Marketplace;完整历史见 CHANGELOG.md -->
     <change-notes><![CDATA[
-    1.10.0 — browse problems without signing in: all six platforms (LeetCode
-    .com, LeetCode CN, Codeforces, AtCoder, Luogu, HackerRank) now support
-    anonymous browsing. Behavior change: the platform picker lists every
-    platform that supports anonymous browsing, instead of only signed-in ones.
-    Problems page information-architecture redesign: a toolbar row plus a
-    filter row, with account pills and knowledge-point / advanced-filter /
-    rating-setting controls moved into popovers; the status filter gained a
-    fifth state ("Not AC"); sorting is now a dropdown with server-side id /
-    difficulty order. Problem statement page: "Add to review" and "Hints"
-    buttons became SVG icon buttons. The main tool window now creates JCEF
-    browsers lazily, only for the tab you open, so idle tabs no longer keep a
-    browser process alive. A first-run onboarding strip explains that no
-    login is needed to browse.
+    1.11.0 — The plugin is now named OJ Hub (刷题中心), with a new plugin
+    icon and tool window icon. Your existing installation upgrades in place;
+    the plugin id, package names and the local data folder are unchanged.
+    Security: the plugin's local HTTP API now rejects cross-origin requests
+    from other web pages (403). Fixes: stale responses no longer overwrite
+    the list when you switch platforms quickly (problems), when "load more"
+    runs during a refresh (submissions), or when you switch contest details
+    quickly. The statement-page timer badge is now a toggle that persists.
+    Internal: duplicated helpers merged, dead code removed, sqlite-jdbc
+    upgraded to 3.54.1.0, frontend tests now run in CI.
 
     See CHANGELOG.md for the complete version history.
     ]]></change-notes>

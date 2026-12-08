@@ -12,7 +12,7 @@ import com.intellij.ui.jcef.JBCefBrowser
 fun createCqBrowser(): JBCefBrowser {
     check(JBCefApp.isSupported()) {
         "JCEF is not available in this IDE. " +
-            "CodeQuest web views require the 'Web Browser (JCEF)' plugin (com.intellij.modules.jcef)."
+            "OJ Hub web views require the 'Web Browser (JCEF)' plugin (com.intellij.modules.jcef)."
     }
     return JBCefBrowser.createBuilder().build()
 }

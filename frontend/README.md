@@ -1,6 +1,6 @@
-# CodeQuest Webview Frontend
+# OJ Hub Webview Frontend
 
-CodeQuest IntelliJ 插件(Kotlin 重写)的统一 webview 前端。Vite + Vue3 + TS,
+OJ Hub(刷题中心)IntelliJ 插件(Kotlin 重写)的统一 webview 前端。Vite + Vue3 + TS,
 **六个页面各自独立 entry**(按 toolwindow 按需加载,不做 SPA 大包)。
 
 ## 页面与入口

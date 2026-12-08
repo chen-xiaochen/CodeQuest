@@ -1,9 +1,9 @@
 🌐 语言:
 [中文](README.md) | [English](README_en.md)
 
-> **声明**:本项目 **CodeQuest** 是基于 [LeetCode Epiphany](https://github.com/WenjunHuang/CodeEpiphany)(Apache License 2.0,© Wenjun Huang)的二次开发版本,修改遵循 Apache 2.0 开源。原项目版权归原作者所有,本 fork 的改动同样以 Apache 2.0 发布,详见 [LICENSE](LICENSE)。
+> **声明**:本项目 **OJ Hub(刷题中心,原名 CodeQuest)**是基于 [LeetCode Epiphany](https://github.com/WenjunHuang/CodeEpiphany)(Apache License 2.0,© Wenjun Huang)的二次开发版本,修改遵循 Apache 2.0 开源。原项目版权归原作者所有,本 fork 的改动同样以 Apache 2.0 发布,详见 [LICENSE](LICENSE)。
 
-# CodeQuest 🌟
+# OJ Hub(刷题中心)
 
 [![CI](https://github.com/chen-xiaochen/CodeQuest/actions/workflows/ci-main.yml/badge.svg)](https://github.com/chen-xiaochen/CodeQuest/actions/workflows/ci-main.yml)
 [![License](https://img.shields.io/github/license/chen-xiaochen/CodeQuest)](LICENSE)
@@ -11,29 +11,27 @@
 
 **JetBrains IDE 多平台刷题插件**——查询题目、浏览题面、编写多解法、一键提交、统计复盘,六大 OJ 平台一个插件搞定。
 
-自 v1.0.0 起,插件以 **Kotlin + Gradle** 全面重写:能力型 OJ SPI 分层架构、统一 JCEF 前端、517 个 Kotlin 测试 + 95 个前端测试守护,原 Scala/sbt 实现已整体移除。要求 IntelliJ Platform **2026.2+(build 262)**。
+自 v1.0.0 起,插件以 **Kotlin + Gradle** 全面重写:能力型 OJ SPI 分层架构、统一 JCEF 前端,Kotlin 与前端测试守护,原 Scala/sbt 实现已整体移除。要求 IntelliJ Platform **2026.2+(build 262)**。
 
 ## 当前支持平台与功能矩阵
 
 | 平台 | 登录 | 查题/题面 | 提交 | 竞赛 | 题解 |
 |---|:---:|:---:|:---:|:---:|:---:|
-| [LeetCode](https://leetcode.com) | ✅ | ✅ ¹ | ✅ | — | ✅ ² |
+| [LeetCode](https://leetcode.com) | ✅ | ✅ | ✅ | — | ✅ ¹ |
 | [力扣 LeetCode CN](https://leetcode.cn) | ✅ | ✅ | ✅ | — | ✅ |
-| [CodeForces](https://codeforces.com) | ✅ | ✅ | ✅ ³ | ✅ ⁴ | — |
-| [AtCoder](https://atcoder.jp) | ✅ | ✅ ⁵ | ✅ ³ | — | — |
-| [洛谷](https://www.luogu.com.cn) | ✅ | ✅ | ✅ ⁶ | — | ✅ ⁷ |
-| [HackerRank](https://www.hackerrank.com) | ✅ | ✅ ⁸ | ✅ | — | — |
+| [CodeForces](https://codeforces.com) | ✅ | ✅ | ✅ ² | ✅ ³ | — |
+| [AtCoder](https://atcoder.jp) | ✅ | ✅ ⁴ | ✅ ² | — | — |
+| [洛谷](https://www.luogu.com.cn) | ✅ | ✅ | ✅ ⁵ | — | ✅ ⁶ |
+| [HackerRank](https://www.hackerrank.com) | ✅ | ✅ | ✅ | — | — |
 
-各平台登录形态统一为「粘贴 Cookie」:浏览器登录对应 OJ 后复制 Cookie 请求头,IDE 内首次操作时自动弹对话框粘贴;cookie 校验通过后持久化(PasswordSafe),重启免再登。能力边界如实标注:
+各平台登录形态统一为「粘贴 Cookie」:浏览器登录对应 OJ 后复制 Cookie 请求头,IDE 内首次操作时自动弹对话框粘贴;cookie 校验通过后持久化(PasswordSafe),重启免再登。六个平台的题目列表与题面均可免登录浏览,提交时再登录。能力边界如实标注:
 
-1. leetcode.com 题目列表 GraphQL 要求登录(匿名返回 401,站点侧收紧);力扣CN 匿名可查。
-2. leetcode.com 题解列表匿名 401(需登录);LeetCode 会员专属题解正文如实报错,不绕过付费墙。
-3. 提交通道受 Cloudflare Turnstile 人机验证保护(CodeForces/AtCoder),插件以 JCEF 弹窗引导完成后继续提交。
-4. CodeForces 竞赛支持列表/详情/赛前 24h 订阅提醒;「参加」经浏览器外链完成;排名无公开 API,不承诺。
-5. AtCoder 官方无公开题目列表 API,列表数据来自 [kenkoooo](https://kenkoooo.com) 第三方镜像。
-6. 洛谷提交可能触发易盾/图片验证码,本期如实报错兜底(不静默失败)。
-7. 洛谷题解支持列表与应用内正文阅读;列表第二页及以后的楼层正文不可达(平台接口形态限制)。
-8. HackerRank 题目列表匿名可查,题面详情需登录。
+1. leetcode.com 题解列表匿名 401(需登录);LeetCode 会员专属题解正文如实报错,不绕过付费墙。
+2. 提交通道受 Cloudflare Turnstile 人机验证保护(CodeForces/AtCoder),插件以 JCEF 弹窗引导完成后继续提交。
+3. CodeForces 竞赛支持列表/详情/赛前 24h 订阅提醒;「参加」经浏览器外链完成;排名无公开 API,不承诺。
+4. AtCoder 官方无公开题目列表 API,列表数据来自 [kenkoooo](https://kenkoooo.com) 第三方镜像。
+5. 洛谷提交可能触发易盾/图片验证码,本期如实报错兜底(不静默失败)。
+6. 洛谷题解支持列表与应用内正文阅读;列表第二页及以后的楼层正文不可达(平台接口形态限制)。
 
 ## 核心功能
 
@@ -74,13 +72,13 @@ frontend/       统一 webview(Vite + Vue3 + TS,六页独立 entry)
 
 ## 🛠️ 安装
 
-要求 **IntelliJ Platform 2026.2+(build 262)**。本二开版本未上架 JetBrains Marketplace,请手动安装:
+要求 **IntelliJ Platform 2026.2+(build 262)**。在 IDE 的 **Settings → Plugins → Marketplace** 搜索 `OJ Hub` 安装;也可手动安装:
 
 1. 从发布页下载 zip,或按[开发指南](#-开发)自行构建
 2. 打开 JetBrains IDE,进入 **Settings → Plugins → ⚙️ → Install Plugin from Disk**
 3. 选择下载的 zip,重启 IDE 激活插件
 
-**数据库位置**:题目缓存/提交记录/统计等数据存于本地 SQLite,默认 `~/.codequest/codequest.db`,可在 **Settings → Tools → CodeQuest** 的「数据库文件夹」改为任意目录——多台 IDE(PyCharm/CLion/IDEA 等)指向同一目录即可共享刷题数据。旧 Scala 版(fork 0.1.0 及更早)数据不迁移。
+**数据库位置**:题目缓存/提交记录/统计等数据存于本地 SQLite,默认 `~/.codequest/codequest.db`,可在 **Settings → Tools → OJ Hub** 的「数据库文件夹」改为任意目录——多台 IDE(PyCharm/CLion/IDEA 等)指向同一目录即可共享刷题数据。旧 Scala 版(fork 0.1.0 及更早)数据不迁移。
 
 ## 💻 开发
 
