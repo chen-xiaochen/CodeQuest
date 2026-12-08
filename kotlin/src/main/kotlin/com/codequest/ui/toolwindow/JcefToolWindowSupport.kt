@@ -4,6 +4,7 @@ import com.codequest.ui.jcef.CQBridge
 import com.codequest.ui.jcef.createCqBrowser
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.util.Disposer
+import com.intellij.ui.JBColor
 import com.intellij.ui.dsl.builder.panel
 import com.intellij.ui.jcef.JBCefApp
 import com.intellij.ui.jcef.JBCefBrowser
@@ -64,7 +65,7 @@ object JcefToolWindowSupport {
         WebviewZoom.attach(bridge, browser)
         attachEchoVerification(bridge, browser, disposable, disposableName)
         configure?.invoke(browser, bridge)
-        browser.loadURL(url ?: "about:blank")
+        browser.loadURL(url?.let(::urlWithTheme) ?: "about:blank")
         return browser.component.also {
             it.putClientProperty(DISPOSABLE_KEY, disposable)
         }
@@ -72,6 +73,18 @@ object JcefToolWindowSupport {
 
     /** 取回 [createContent] 附着在组件上的 Disposer 节点,供 content.setDisposer 使用。 */
     fun disposableOf(component: JComponent) = component.getClientProperty(DISPOSABLE_KEY) as? Disposable
+
+    /**
+     * 追加 IDE 主题参数(前端 theme.ts 优先级最高位:URL `?theme=`)。
+     *
+     * JCEF 内 `prefers-color-scheme` 跟随 OS 而非 IDE LAF,前端降级链拿到错误主题;
+     * 在唯一咽喉处按 [JBColor.isBright] 注入,题面/题库/竞赛/统计/测试用例/提交记录
+     * 全页面一次覆盖(含 `?challengeId=`、`?platform=` 等已有 query 的拼接)。
+     */
+    internal fun urlWithTheme(url: String): String {
+        val theme = if (JBColor.isBright()) "light" else "dark"
+        return url + (if ('?' in url) "&" else "?") + "theme=" + theme
+    }
 
     /**
      * 挂载 echo 回声 handler + 页面加载后的自动往返探针。
