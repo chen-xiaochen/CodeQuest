@@ -149,6 +149,13 @@ class ResourceHttpServer(
         exchange: HttpExchange,
         path: String,
     ) {
+        // 浏览器任意网页都能向本机发跨源请求,带 Origin 时只认本服务自身来源;
+        // 不带 Origin 的是本机非浏览器工具,放行
+        val origin = exchange.requestHeaders.getFirst(ORIGIN_HEADER)
+        if (origin != null && !isOwnOrigin(origin)) {
+            respond(exchange, STATUS_FORBIDDEN, "text/plain; charset=UTF-8", FORBIDDEN_RESPONSE.toByteArray())
+            return
+        }
         val query = parseQuery(exchange)
         when {
             path == "/api/health" && exchange.isGet() -> {
@@ -819,6 +826,12 @@ class ResourceHttpServer(
         respond(exchange, STATUS_OK, contentTypeFor(relative), bytes)
     }
 
+    /** JCEF 页面以 `127.0.0.1` 或 `localhost` 加本服务端口加载,两种写法都算自身来源。 */
+    private fun isOwnOrigin(origin: String): Boolean {
+        val port = checkNotNull(listeningPort)
+        return origin == "http://$HOST:$port" || origin == "http://$LOCALHOST:$port"
+    }
+
     private fun respond(
         exchange: HttpExchange,
         status: Int,
@@ -869,6 +882,8 @@ class ResourceHttpServer(
 
         private const val DEFAULT_INDEX = "index.html"
         private const val HOST = "127.0.0.1"
+        private const val LOCALHOST = "localhost"
+        private const val ORIGIN_HEADER = "Origin"
         private const val PORT_ANY = 0
         private const val BACKLOG = 0
         private const val API_PREFIX = "/api/"
@@ -911,8 +926,10 @@ class ResourceHttpServer(
         private const val STATUS_NOT_FOUND = 404
         private const val STATUS_INTERNAL_ERROR = 500
         private const val STATUS_METHOD_NOT_ALLOWED = 405
+        private const val STATUS_FORBIDDEN = 403
         private const val STATUS_SERVICE_UNAVAILABLE = 503
         private const val EMPTY_BODY = -1L
+        private const val FORBIDDEN_RESPONSE = "Forbidden"
 
         /** WP39:自定义 CSS 端点的 Content-Type(与静态 .css 资源一致)。 */
         private const val CSS_CONTENT_TYPE = "text/css; charset=UTF-8"

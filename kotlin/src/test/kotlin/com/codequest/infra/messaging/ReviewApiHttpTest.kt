@@ -156,6 +156,37 @@ class ReviewApiHttpTest {
     }
 
     // ------------------------------------------------------------------
+    // Origin 来源校验(浏览器跨源页面不得打本机 API)
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `cross origin post is rejected with 403`() {
+        val port = checkNotNull(server.listeningPort)
+        assertEquals(403, postWithOrigin("http://evil.example.com", "/api/review/problems/two-sum/add").statusCode())
+        assertEquals(403, postWithOrigin("http://127.0.0.1:${port + 1}", "/api/review/problems/two-sum/add").statusCode())
+    }
+
+    @Test
+    fun `same origin and originless posts are accepted`() {
+        val port = checkNotNull(server.listeningPort)
+        assertEquals(200, postWithOrigin("http://127.0.0.1:$port", "/api/review/problems/a/add").statusCode())
+        assertEquals(200, postWithOrigin("http://localhost:$port", "/api/review/problems/b/add").statusCode())
+        assertEquals(200, post("/api/review/problems/c/add", "").first)
+    }
+
+    private fun postWithOrigin(
+        origin: String,
+        path: String,
+    ): HttpResponse<String> =
+        client.send(
+            HttpRequest.newBuilder(URI.create("http://127.0.0.1:${server.listeningPort}$path"))
+                .header("Origin", origin)
+                .POST(HttpRequest.BodyPublishers.ofString(""))
+                .build(),
+            HttpResponse.BodyHandlers.ofString(),
+        )
+
+    // ------------------------------------------------------------------
     // GET/PUT /api/review/config
     // ------------------------------------------------------------------
 
