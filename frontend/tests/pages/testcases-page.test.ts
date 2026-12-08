@@ -214,4 +214,29 @@ describe('testcases page', () => {
     expect(wrapper.find('.results__table').exists()).toBe(false)
     expect(wrapper.text()).toContain('编译错误')
   })
+
+  it('clears bridge readiness polling timer on unmount', () => {
+    vi.useFakeTimers()
+    try {
+      window.cqSend = undefined
+      window.history.replaceState({}, '', '/testcases/?challengeId=c-1')
+      stubFetch()
+      const wrapper = mount(TestCasesApp)
+      activeWrapper = wrapper
+
+      expect(vi.getTimerCount()).toBe(1)
+      wrapper.unmount()
+      activeWrapper = null
+
+      const cqSend = vi.fn()
+      window.cqSend = cqSend
+      vi.advanceTimersByTime(6000)
+
+      expect(cqSend).not.toHaveBeenCalled()
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      window.cqSend = undefined
+      vi.useRealTimers()
+    }
+  })
 })

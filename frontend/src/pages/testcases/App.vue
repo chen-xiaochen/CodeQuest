@@ -174,14 +174,18 @@ function handleTestRunResult(payload: unknown): void {
   adoptChallengeId(data.challengeId)
 }
 
+// 卸载时清掉桥就绪轮询定时器,避免组件销毁后回调继续访问 window
+let readyTimer: ReturnType<typeof setTimeout> | null = null
+
 /** 桥就绪探测:页面 JS 先于 Kotlin 注入 cqSend 时轮询重试(最多约 5s)。 */
 function sendWhenReady(topic: string, payload: unknown, tries = 20): void {
+  readyTimer = null
   if (typeof window.cqSend === 'function') {
     bridge.send(topic, payload)
     return
   }
   if (tries > 0) {
-    setTimeout(() => sendWhenReady(topic, payload, tries - 1), 250)
+    readyTimer = setTimeout(() => sendWhenReady(topic, payload, tries - 1), 250)
   }
 }
 
@@ -196,6 +200,10 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  if (readyTimer !== null) {
+    clearTimeout(readyTimer)
+    readyTimer = null
+  }
   offResult?.()
   offResult = null
 })
