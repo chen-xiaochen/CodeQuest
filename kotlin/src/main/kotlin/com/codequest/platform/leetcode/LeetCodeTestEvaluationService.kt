@@ -77,7 +77,7 @@ class LeetCodeTestEvaluationService(
 }
 
 /** interpret check 快照 → 平台无关结果全集(CE/RE full_* 优先,回退短文)。 */
-internal fun LeetCodeApi.LeetCodeInterpretCheck.toTestRunResult(): TestRunResult =
+internal fun LeetCodeInterpretCheck.toTestRunResult(): TestRunResult =
     TestRunResult(
         correctCount = totalCorrect,
         totalCount = totalTestcases,

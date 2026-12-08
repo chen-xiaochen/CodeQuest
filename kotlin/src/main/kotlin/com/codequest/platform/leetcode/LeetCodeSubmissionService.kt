@@ -96,7 +96,7 @@ class LeetCodeSubmissionService(
     /** message 映射 = 旧 formatErrorMessage 事实(CE/RE 取 full_* 全文,回退 status_msg)。 */
     private fun detailMessage(
         result: SubmissionResult,
-        check: LeetCodeApi.LeetCodeSubmissionCheckDetail,
+        check: LeetCodeSubmissionCheckDetail,
     ): String? =
         when (result) {
             is SubmissionResult.CompileError -> check.fullCompileError ?: check.compileError ?: check.statusMsg
@@ -111,7 +111,7 @@ class LeetCodeSubmissionService(
      */
     private fun detailErrorCase(
         result: SubmissionResult,
-        check: LeetCodeApi.LeetCodeSubmissionCheckDetail,
+        check: LeetCodeSubmissionCheckDetail,
     ): SubmissionErrorCase? {
         if (result !is SubmissionResult.WrongAnswer) return null
         return SubmissionErrorCase(
@@ -122,7 +122,7 @@ class LeetCodeSubmissionService(
     }
 
     /** extras 键契约见 [SubmissionDetail.extras];旧 formatSuccessMetrics 的百分位即此来源。 */
-    private fun detailExtras(check: LeetCodeApi.LeetCodeSubmissionCheckDetail): Map<String, String> =
+    private fun detailExtras(check: LeetCodeSubmissionCheckDetail): Map<String, String> =
         buildMap {
             check.runtimePercentile?.let { put("runtimePercentile", String.format(Locale.ROOT, "%.2f%%", it)) }
             check.memoryPercentile?.let { put("memoryPercentile", String.format(Locale.ROOT, "%.2f%%", it)) }
@@ -133,7 +133,7 @@ class LeetCodeSubmissionService(
 }
 
 /** /check/ 响应 → 平台无关判定快照(状态映射沿用旧实现 fromLeetCodeRunResult 的事实)。 */
-internal fun LeetCodeApi.LeetCodeSubmissionCheck.toSnapshot(): SubmissionStatusSnapshot =
+internal fun LeetCodeSubmissionCheck.toSnapshot(): SubmissionStatusSnapshot =
     SubmissionStatusSnapshot(
         result = mapCheckResult(state, statusMsg),
         timeMs = statusRuntime?.extractMillis(),

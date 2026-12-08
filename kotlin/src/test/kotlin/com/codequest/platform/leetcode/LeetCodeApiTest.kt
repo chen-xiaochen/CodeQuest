@@ -714,8 +714,8 @@ class LeetCodeApiTest {
 
         assertEquals(
             listOf(
-                LeetCodeApi.LeetCodeCompanyTag("亚马逊", "amazon", 40),
-                LeetCodeApi.LeetCodeCompanyTag("Google", "google", 35),
+                LeetCodeCompanyTag("亚马逊", "amazon", 40),
+                LeetCodeCompanyTag("Google", "google", 35),
             ),
             tags,
         )
@@ -732,7 +732,7 @@ class LeetCodeApiTest {
 
         val tags = api.fetchCompanyTags()
 
-        assertEquals(listOf(LeetCodeApi.LeetCodeCompanyTag("Amazon", "amazon", 38)), tags)
+        assertEquals(listOf(LeetCodeCompanyTag("Amazon", "amazon", 38)), tags)
         assertEquals(
             LeetCodeGraphQL.QUESTION_COMPANY_TAGS_V2,
             envelopeOf(graphqlRecord("questionCompanyTagsV2"))["query"]!!.jsonPrimitive.content,

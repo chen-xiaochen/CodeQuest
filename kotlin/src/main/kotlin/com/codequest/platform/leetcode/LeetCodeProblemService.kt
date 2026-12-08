@@ -145,9 +145,7 @@ class LeetCodeProblemService(
     }
 
     /** 学习计划内存难度过滤(计划接口全量返回;难度原文大小写不敏感比对)。 */
-    private fun List<LeetCodeApi.LeetCodeQuestionListItem>.filterByDifficulty(
-        difficulty: Difficulty?,
-    ): List<LeetCodeApi.LeetCodeQuestionListItem> =
+    private fun List<LeetCodeQuestionListItem>.filterByDifficulty(difficulty: Difficulty?): List<LeetCodeQuestionListItem> =
         if (difficulty == null) {
             this
         } else {
@@ -155,16 +153,16 @@ class LeetCodeProblemService(
         }
 
     /** 学习计划内存标签过滤(与平台侧 tags=slug 协议一致;slug 缺失回退 name)。 */
-    private fun List<LeetCodeApi.LeetCodeQuestionListItem>.filterByTags(tags: List<String>): List<LeetCodeApi.LeetCodeQuestionListItem> =
+    private fun List<LeetCodeQuestionListItem>.filterByTags(tags: List<String>): List<LeetCodeQuestionListItem> =
         if (tags.isEmpty()) {
             this
         } else {
             filter { item -> item.topicTags.any { tag -> tags.any { selected -> selected == (tag.slug ?: tag.name) } } }
         }
 
-    private fun LeetCodeApi.LeetCodeFavorite.toFavoriteList() = FavoriteList(slug = slug, name = name, questionCount = questionCount)
+    private fun LeetCodeFavorite.toFavoriteList() = FavoriteList(slug = slug, name = name, questionCount = questionCount)
 
-    private fun LeetCodeApi.LeetCodeQuestionListItem.toSummary() =
+    private fun LeetCodeQuestionListItem.toSummary() =
         ProblemSummary(
             remoteId = titleSlug,
             title = title,
