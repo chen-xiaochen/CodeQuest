@@ -10,16 +10,16 @@
 
     <!-- 1.9.0:首次上架 JetBrains Marketplace;完整历史见 CHANGELOG.md -->
     <change-notes><![CDATA[
-    1.11.0 — The plugin is now named OJ Hub (刷题中心), with a new plugin
-    icon and tool window icon. Your existing installation upgrades in place;
+    2.0.0 — The plugin is now named OJ Hub (刷题中心) and has a new plugin
+    icon and tool window icon. Your existing installation upgrades in place:
     the plugin id, package names and the local data folder are unchanged.
-    Security: the plugin's local HTTP API now rejects cross-origin requests
-    from other web pages (403). Fixes: stale responses no longer overwrite
-    the list when you switch platforms quickly (problems), when "load more"
-    runs during a refresh (submissions), or when you switch contest details
-    quickly. The statement-page timer badge is now a toggle that persists.
-    Internal: duplicated helpers merged, dead code removed, sqlite-jdbc
-    upgraded to 3.54.1.0, frontend tests now run in CI.
+    New: the statement-page timer badge is now a toggle that persists; a
+    new "Open Folder" button next to the database folder setting opens the
+    folder in your system file manager. Security: the plugin's local HTTP
+    API now rejects cross-origin requests from other web pages (403).
+    Fixes: stale responses no longer overwrite the list when you switch
+    platforms quickly (problems), when "load more" runs during a refresh
+    (submissions), or when you switch contest details quickly.
 
     See CHANGELOG.md for the complete version history.
     ]]></change-notes>
