@@ -3,15 +3,15 @@
     <name>OJ Hub</name>
     <vendor email="894259167@qq.com">OJ Hub Team</vendor>
     <description><![CDATA[
-    OJ Hub (刷题中心) is a competitive programming assistant for JetBrains IDEs.
+    OJ Hub is a competitive programming assistant for JetBrains IDEs.
     Query problems, browse statements, submit solutions and track statistics
     across LeetCode, LeetCode CN, CodeForces, AtCoder, Luogu and HackerRank.
     ]]></description>
 
     <!-- 1.9.0:首次上架 JetBrains Marketplace;完整历史见 CHANGELOG.md -->
     <change-notes><![CDATA[
-    2.0.0 — The plugin is now named OJ Hub (刷题中心) and has a new plugin
-    icon and tool window icon. Your existing installation upgrades in place:
+    2.0.0 - The plugin is now named OJ Hub and has a new plugin icon and
+    tool window icon. Your existing installation upgrades in place:
     the plugin id, package names and the local data folder are unchanged.
     New: the statement-page timer badge is now a toggle that persists; a
     new "Open Folder" button next to the database folder setting opens the

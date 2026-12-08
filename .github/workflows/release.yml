@@ -46,6 +46,13 @@ jobs:
 
           echo "Release pre-check passed: tag=${TAG}, version=${GRADLE_VERSION}"
 
+          # Marketplace 要求插件描述以拉丁字母开头(含中文会被拒),上传前先挡住
+          DESC_FIRST="$(awk '/<description><!\[CDATA\[/{getline; gsub(/^[ \t\r]+/, ""); print substr($0, 1, 1); exit}' kotlin/src/main/resources/META-INF/plugin.xml)"
+          if ! printf '%s' "${DESC_FIRST}" | grep -qE '^[A-Za-z]$'; then
+            echo "::error::plugin.xml 的 <description> 必须以拉丁字母开头(当前首字符: ${DESC_FIRST}),Marketplace 会拒绝上传。"
+            exit 1
+          fi
+
       - name: Setup Java 21
         uses: actions/setup-java@v4
         with:
