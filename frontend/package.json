@@ -1,9 +1,9 @@
 {
-  "name": "codequest-webview",
+  "name": "oj-hub-webview",
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "CodeQuest IntelliJ plugin webview frontend (Vite + Vue3 + TS, per-page entries)",
+  "description": "OJ Hub IntelliJ plugin webview frontend (Vite + Vue3 + TS, per-page entries)",
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",
@@ -24,7 +24,7 @@
     "@vue/test-utils": "^2.4.6",
     "jsdom": "^26.1.0",
     "typescript": "~5.8.3",
-    "vite": "^6.3.5",
+    "vite": "^6.4.3",
     "vitest": "^3.1.4",
     "vue-tsc": "^2.2.10"
   }

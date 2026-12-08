@@ -49,7 +49,7 @@ dependencies {
     // WP14:数据层 Exposed ORM + JDBC SQLite(xerial,内建 FTS5)
     implementation("org.jetbrains.exposed:exposed-core:1.4.0")
     implementation("org.jetbrains.exposed:exposed-jdbc:1.4.0")
-    implementation("org.xerial:sqlite-jdbc:3.53.2.1")
+    implementation("org.xerial:sqlite-jdbc:3.54.1.0")
     // WP18:HTTP 会话层——ktor-client + OkHttp 引擎(与 Kotlin 2.4 兼容的近期稳定版 3.5.x)
     implementation("io.ktor:ktor-client-core:3.5.2")
     implementation("io.ktor:ktor-client-okhttp:3.5.2")
