@@ -1,6 +1,5 @@
 > 本项目属 devtools worktree 体系。新增工具/并行开发/worktree 运维 → Read `reference/worktree-architecture.md`。
 
-
 <!-- tackle-harness -->
 
 ## Harness Plan Mode 优先级规则
@@ -17,20 +16,6 @@
 收到匹配上述 skill 的请求时，跳过 brainstorming 检查，立即进入 Plan 模式。
 
 <!-- tackle-harness -->
-
-<!-- tackle-fusion-start -->
-## Tackle × Superpowers 分工
-
-- 本项目以 **Tackle Harness** 为宏观调度层，**Superpowers v6.0.3** 为方法论纪律层
-- **选主**：多 WP/目标驱动 → Tackle 主导（模式 A/C）；单 plan/探索性 → SP 主导（模式 B）；默认 Tackle 主导，SP 作质量层
-- **总指挥唯一**：Tackle orchestrator/loop 主导流程时，SP executing-plans/SDD 仅作单 WP 内部参考
-- **进度统一出口**：走 Tackle progress-tracker，禁止 SP SDD ledger 双写
-- **方法论强制**：Tackle 分发的 Teamee 内部必须遵循 TDD + verification + systematic-debugging（已内置进 Teamee prompt 模板）
-- **门控归 Tackle**：P1 human-checkpoint、P3 checklist，SP 不绕过
-- **P0 走 spec → plan**：先 SP brainstorming 产 spec（`docs/superpowers/specs/`），再 tackle-plan 消费 spec 产 plan-reader 契约（`docs/plan/`）。基于 vault 设计文档时，spec frontmatter 记 `source_design_doc: <vault 路径>`，供归档时 skill-design-doc-retrospect 自动回溯
-
-> 📖 详细规则（分工声明全文、P0 spec 接入协议、溯源字段、重叠裁决、Teamee 纪律）见 `~/.claude/reference/tackle-superpowers-rules.md`——遇到 Tackle 操作时 Read 获取完整规则。
-<!-- tackle-fusion-end -->
 
 <!-- doukui -->
 
@@ -51,13 +36,10 @@ Plan 模式内只写计划文件（`~/.claude/plans/`，门控放行），审批
 <!-- doukui -->
 
 <!-- doukui-fusion-start -->
-## Doukui × Superpowers 分工
+## Doukui 主导 × Superpowers 辅助分工
 
-- 本项目以 **Doukui Harness** 为宏观调度层，**Superpowers** 为方法论纪律层
-- **选主**：多 WP/目标驱动 → Doukui 主导；单 plan/探索性 → SP 主导；默认 Doukui 主导
-- **总指挥唯一**：Doukui loop/dispatcher 主导流程时，SP executing-plans 仅作单 WP 内部参考
-- **进度统一出口**：走 Doukui progress-tracker（PROGRESS.md / task.md），禁止双写
-- **方法论强制**：Teamee 内部遵循 TDD + verification + systematic-debugging
-- **门控归 Doukui**：P1 human-checkpoint、P3 checklist，SP 不绕过
-- **P0 走 spec → plan**：先 SP brainstorming 产 spec，再 doukui-plan 产 plan-reader 契约计划（docs/plan/）
+- **Doukui 完全主导**：全流程唯一总指挥（`skill-doukui-plan` 产 `docs/plan/` → `ExitPlanMode` P1 审批 → `skill-agentic-loop` / `skill-agent-dispatcher` 调度执行 → `doukui verify` P3 验收 → P4 汇报）
+- **Superpowers 辅助支援**：仅作内部质量支援层（Teamee 写码前用 TDD、Lead 重派前用 `systematic-debugging`；需求模糊时可做轻量澄清；验收与代码审查归 Doukui verify / code-reviewer 角色），不担任流程主导、不走 `superpowers:writing-plans` / `executing-plans`
+- **进度与门控唯一出口**：进度统一走 Doukui（`PROGRESS.md` / `task.md`），门控统一归 Doukui（P1 / P3），禁止双写或绕过
+- **规划直入 Doukui**：新功能/改造直接进 Plan 模式用 `skill-doukui-plan` 产出 plan-reader 契约计划（`docs/plan/`），无需先走 SP 重型 spec 流程
 <!-- doukui-fusion-end -->
