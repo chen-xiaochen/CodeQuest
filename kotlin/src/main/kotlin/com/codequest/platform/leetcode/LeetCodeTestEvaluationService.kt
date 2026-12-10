@@ -16,8 +16,8 @@ import kotlin.math.roundToLong
 /**
  * LeetCode 云端测试(WP53):TestEvaluationCapable 实现。
  *
- * **适配器自身不写通用轮询状态机**:节奏参数(1s 起步指数退避封顶 + 最大尝试次数)
- * 直接复用 [BaseSubmissionFlow.PollConfig] 校验与语义;interpret 的终态条件是
+ * **适配器自身不写通用轮询状态机**:节奏参数(1s 起步、1.5 倍退避、2s 封顶、最多 40 次,
+ * 查询时刻 0/1/2.5/4.5…s)直接复用 [BaseSubmissionFlow.PollConfig] 校验与语义;interpret 的终态条件是
  * `state == "SUCCESS"`(而非判定 isTerminal)、发射类型是 [TestRunStatus] 全集,
  * 与 BaseSubmissionFlow 的快照/判定模型不同,故此处自持精简轮询循环
  * (取自 BaseSubmissionFlow 的同款节奏:首次立即查,后续按退避间隔)。
@@ -31,7 +31,7 @@ import kotlin.math.roundToLong
 class LeetCodeTestEvaluationService(
     private val variant: LeetCodeVariant,
     private val api: LeetCodeApi,
-    private val pollConfig: BaseSubmissionFlow.PollConfig = BaseSubmissionFlow.PollConfig(),
+    private val pollConfig: BaseSubmissionFlow.PollConfig = DEFAULT_POLL_CONFIG,
     private val delayFn: suspend (Long) -> Unit = { ms -> delay(ms) },
 ) : TestEvaluationCapable {
     override fun watchTestRun(request: TestRunRequest): Flow<TestRunStatus> =
@@ -74,6 +74,22 @@ class LeetCodeTestEvaluationService(
                 ),
             )
         }
+
+    companion object {
+        private const val INITIAL_INTERVAL_MS = 1_000L
+        private const val MAX_INTERVAL_MS = 2_000L
+        private const val BACKOFF_MULTIPLIER = 1.5
+        private const val MAX_ATTEMPTS = 40
+
+        /** 默认轮询节奏(总预算约 78s)。 */
+        val DEFAULT_POLL_CONFIG =
+            BaseSubmissionFlow.PollConfig(
+                initialIntervalMs = INITIAL_INTERVAL_MS,
+                maxIntervalMs = MAX_INTERVAL_MS,
+                backoffMultiplier = BACKOFF_MULTIPLIER,
+                maxAttempts = MAX_ATTEMPTS,
+            )
+    }
 }
 
 /** interpret check 快照 → 平台无关结果全集(CE/RE full_* 优先,回退短文)。 */

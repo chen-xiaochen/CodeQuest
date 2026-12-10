@@ -1,6 +1,7 @@
 package com.codequest.ui.toolwindow
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -10,6 +11,7 @@ import org.junit.jupiter.api.Test
  * 主工具窗三路由(problems/contest/stats)经 [LazyJcefRouteTab] 惰性化后不带
  * challengeId——URL 必须是干净的 `<base>/<route>/`,不得残留 `?challengeId=`
  * 空尾巴;题面窗 testcases/submissions 传实参路径的 query 追加行为不变。
+ * [LazyJcefRouteTab.needsReload] 锁定 show 的免重载判定。
  */
 class LazyJcefRouteTabTest {
     @Test
@@ -34,5 +36,26 @@ class LazyJcefRouteTabTest {
     fun `challengeId 特殊字符经 URL 编码`() {
         val url = LazyJcefRouteTab.buildUrl("http://127.0.0.1:8080", "submissions", "a b&c")
         assertTrue(url.endsWith("?challengeId=a+b%26c"), url)
+    }
+
+    @Test
+    fun `未创建时 show 需要加载`() {
+        assertTrue(LazyJcefRouteTab.needsReload(created = false, current = "abc123", requested = "abc123"))
+    }
+
+    @Test
+    fun `已创建且 challengeId 相同 二次 show 不重载`() {
+        assertFalse(LazyJcefRouteTab.needsReload(created = true, current = "abc123", requested = "abc123"))
+    }
+
+    @Test
+    fun `已创建且传 null show 不重载`() {
+        assertFalse(LazyJcefRouteTab.needsReload(created = true, current = "abc123", requested = null))
+    }
+
+    @Test
+    fun `已创建且 challengeId 变化 才重载`() {
+        assertTrue(LazyJcefRouteTab.needsReload(created = true, current = "abc123", requested = "def456"))
+        assertTrue(LazyJcefRouteTab.needsReload(created = true, current = null, requested = "abc123"))
     }
 }

@@ -8,12 +8,19 @@
  * 面板内 Details/Code 双 tab(按行独立,收起重开保持)——Code 态渲染本地 codeSnapshot
  * (hljs 按需高亮,未知语言纯文本降级,空快照提示文案,附 Copy 按钮);
  * Kotlin 侧提交落库后经桥 `submission:updated` 推送本页刷新(桥推送优先,
- * Refresh 按钮兜底)。
+ * Refresh 按钮兜底);URL 带 challengeId 时工具栏显示「测试」「提交」两键(经桥
+ * `testrun:run` / `submission:submit` 发起,`challenge:busy` 期间置灰)。
  * WP50:文案全面中文化(判定文案在 lib/verdict.ts,与 PluginBundle_zh 对齐)。
  */
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import AppShell from '../../components/AppShell.vue'
-import { TOPIC_SUBMISSION_UPDATED, cqBridge } from '../../bridge/cq-bridge'
+import {
+  TOPIC_CHALLENGE_BUSY,
+  TOPIC_SUBMISSION_SUBMIT,
+  TOPIC_SUBMISSION_UPDATED,
+  TOPIC_TESTRUN_RUN,
+  cqBridge,
+} from '../../bridge/cq-bridge'
 import {
   describeError,
   fetchRemoteSubmissions,
@@ -274,33 +281,83 @@ async function copyCode(id: string): Promise<void> {
 
 /** 桥推送:提交落库后 Kotlin 侧发 `submission:updated`,重拉第一页。 */
 function onSubmissionUpdated(): void {
+  busySubmit.value = false
   reload()
 }
 
+// URL 带 challengeId 时可用的「测试」「提交」两键
+const busyTest = ref(false)
+const busySubmit = ref(false)
+
+// 桥就绪探测:页面 JS 先于 Kotlin 注入 cqSend 时轮询重试(与测试用例页同法)
+let readyTimer: ReturnType<typeof setTimeout> | null = null
+
+function sendWhenReady(topic: string, payload: unknown, tries = 20): void {
+  readyTimer = null
+  if (typeof window.cqSend === 'function') {
+    bridge.send(topic, payload)
+    return
+  }
+  if (tries > 0) {
+    readyTimer = setTimeout(() => sendWhenReady(topic, payload, tries - 1), 250)
+  }
+}
+
+function runTest(): void {
+  if (busyTest.value) return
+  sendWhenReady(TOPIC_TESTRUN_RUN, { challengeId, mode: 'cases' })
+}
+
+function submit(): void {
+  if (busySubmit.value) return
+  sendWhenReady(TOPIC_SUBMISSION_SUBMIT, { challengeId })
+}
+
+interface BusyPayload {
+  kind: 'test' | 'submit'
+  challengeId: string | null
+  running: boolean
+}
+
+function handleBusy(payload: unknown): void {
+  const data = payload as BusyPayload | null
+  if (!data || (data.challengeId != null && data.challengeId !== challengeId)) return
+  if (data.kind === 'test') busyTest.value = data.running
+  else if (data.kind === 'submit') busySubmit.value = data.running
+}
+
 let offBridge: (() => void) | null = null
+let offBusy: (() => void) | null = null
 onMounted(() => {
   void loadPage(false)
   offBridge = bridge.on(TOPIC_SUBMISSION_UPDATED, onSubmissionUpdated)
+  offBusy = bridge.on(TOPIC_CHALLENGE_BUSY, handleBusy)
 })
 
 onUnmounted(() => {
   offBridge?.()
   offBridge = null
+  offBusy?.()
+  offBusy = null
+  if (readyTimer !== null) {
+    clearTimeout(readyTimer)
+    readyTimer = null
+  }
   if (copyTimer) clearTimeout(copyTimer)
   copyTimer = null
 })
 </script>
 
 <template>
-  <AppShell
-    title="提交记录"
-    :subtitle="challengeId
-      ? `当前挑战工作区(${challengeId})的提交历史。`
-      : '全部挑战工作区的提交历史。'"
-  >
-    <p v-if="challengeId" class="scope">
-      已按挑战 <code>{{ challengeId }}</code> 过滤
-    </p>
+  <AppShell title="提交记录">
+    <div v-if="challengeId" class="actions">
+      <button type="button" class="btn" :disabled="busyTest" @click="runTest">
+        {{ busyTest ? '测试中…' : '测试' }}
+      </button>
+      <button type="button" class="btn btn--primary" :disabled="busySubmit" @click="submit">
+        {{ busySubmit ? '提交中…' : '提交' }}
+      </button>
+    </div>
 
     <p v-if="error" class="state state--error" role="alert">
       {{ error }}
@@ -308,11 +365,13 @@ onUnmounted(() => {
     </p>
     <p v-else-if="loading && rows.length === 0" class="state">正在加载提交记录…</p>
     <p v-else-if="!loading && rows.length === 0" class="state">
-      还没有提交记录。在编辑器中使用「提交到 OJ」后,结果会出现在这里。
+      还没有提交记录。提交后,结果会出现在这里。
       <template v-if="remoteEnabled"><br />提示:统计页「同步历史」可拉取站内提交,拉取后在此混合展示。</template>
     </p>
 
-    <table v-if="rows.length > 0" class="submissions" aria-label="提交记录列表">
+    <!-- 窄宽下表格横向滚动,不撑破页面 -->
+    <div v-if="rows.length > 0" class="submissions-wrap">
+    <table class="submissions" aria-label="提交记录列表">
       <thead>
         <tr>
           <th>题目</th>
@@ -547,6 +606,7 @@ onUnmounted(() => {
         </template>
       </tbody>
     </table>
+    </div>
 
     <div v-if="rows.length > 0" class="pager">
       <span class="pager__count">已加载 {{ rows.length }} 条</span>
@@ -565,6 +625,13 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 4px 0 10px;
+}
+
 .scope {
   margin: 12px 0;
   font-size: 12px;
@@ -572,18 +639,12 @@ onUnmounted(() => {
 }
 
 .scope code {
-  font-family: ui-monospace, 'JetBrains Mono', Consolas, monospace;
+  font-family: var(--cq-mono);
   color: var(--cq-fg);
 }
 
-.state__retry {
-  margin-left: 10px;
-  padding: 2px 10px;
-  border: 1px solid var(--cq-border);
-  border-radius: 6px;
-  background: var(--cq-panel-raised);
-  color: var(--cq-fg);
-  cursor: pointer;
+.submissions-wrap {
+  overflow-x: auto;
 }
 
 .submissions {
@@ -644,7 +705,7 @@ onUnmounted(() => {
   display: block;
   font-size: 11px;
   color: var(--cq-muted);
-  font-family: ui-monospace, 'JetBrains Mono', Consolas, monospace;
+  font-family: var(--cq-mono);
 }
 
 .submissions__time {
@@ -738,7 +799,7 @@ onUnmounted(() => {
   border-radius: 8px;
   border: 1px solid var(--cq-danger);
   color: var(--cq-danger);
-  font-family: ui-monospace, 'JetBrains Mono', Consolas, monospace;
+  font-family: var(--cq-mono);
   font-size: 12px;
   white-space: pre-wrap;
   word-break: break-word;
@@ -769,7 +830,7 @@ onUnmounted(() => {
   border-radius: 8px;
   background: var(--cq-panel-raised);
   color: var(--cq-fg);
-  font-family: ui-monospace, 'JetBrains Mono', Consolas, monospace;
+  font-family: var(--cq-mono);
   font-size: 12px;
   line-height: 1.5;
   white-space: pre-wrap;
@@ -822,26 +883,6 @@ onUnmounted(() => {
   margin-bottom: 10px;
 }
 
-.detail__tab {
-  padding: 2px 12px;
-  border: 1px solid var(--cq-border);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--cq-muted);
-  font-size: 11px;
-  cursor: pointer;
-}
-
-.detail__tab:hover {
-  color: var(--cq-fg);
-}
-
-.detail__tab--active {
-  background: var(--cq-panel-raised);
-  border-color: var(--cq-accent);
-  color: var(--cq-fg);
-}
-
 .detail__copy {
   margin-left: auto;
   padding: 2px 10px;
@@ -869,7 +910,7 @@ onUnmounted(() => {
 
 .detail__code code {
   display: block;
-  font-family: ui-monospace, 'JetBrains Mono', Consolas, monospace;
+  font-family: var(--cq-mono);
   font-size: 12px;
   line-height: 1.5;
   /* 不折行,靠 pre 横向滚动 */

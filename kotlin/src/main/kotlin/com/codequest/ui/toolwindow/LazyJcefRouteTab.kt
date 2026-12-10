@@ -22,7 +22,8 @@ import javax.swing.JPanel
  *   JCEF 浏览器,避免从不查看的用户白付浏览器实例;
  * - **challengeId 联动**:[onChallengeChanged] 时已创建则重新 load 新 URL,
  *   未创建只记录(首次切换时作为初始 URL);
- * - **定向显示**:[show] 强制创建/刷新并按 challengeId 过滤(导航器入口)。
+ * - **定向显示**:[show] 创建未建的 tab;已建且 challengeId 未变(含传 null)时只选中
+ *   不重载,页面数据经桥推送到达(结果页免整页重载),challengeId 变化才重载。
  */
 class LazyJcefRouteTab(
     private val project: Project,
@@ -53,10 +54,13 @@ class LazyJcefRouteTab(
         if (!created) ensureCreated()
     }
 
-    /** 定向显示(navigator 入口;null = 不带过滤)。 */
+    /** 定向显示(navigator 入口;null = 沿用当前 challengeId);已创建且 challengeId 未变时只选中不重载。 */
     fun show(challengeId: String?) {
+        val load = needsReload(created, this.challengeId, challengeId)
         if (challengeId != null) this.challengeId = challengeId
-        if (created) reload() else ensureCreated()
+        if (load) {
+            if (created) reload() else ensureCreated()
+        }
     }
 
     // ------------------------------------------------------------------
@@ -121,5 +125,12 @@ class LazyJcefRouteTab(
             }
 
         private fun encode(value: String): String = URLEncoder.encode(value, StandardCharsets.UTF_8)
+
+        /** [show] 是否要加载页面:未创建必加载;已创建时仅 challengeId 变化(传 null 视为不变)。 */
+        internal fun needsReload(
+            created: Boolean,
+            current: String?,
+            requested: String?,
+        ): Boolean = !created || (requested ?: current) != current
     }
 }

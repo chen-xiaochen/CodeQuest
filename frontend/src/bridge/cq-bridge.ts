@@ -70,6 +70,15 @@ export const TOPIC_TESTRUN_RESULT = 'testrun:result'
 /** 1.5.0:测试用例页取最近结果(页面 → Kotlin);payload {challengeId}。 */
 export const TOPIC_TESTRUN_LATEST = 'testrun:latest'
 
+/** 页面 → Kotlin 发起云端测试;payload {challengeId, mode: 'cases' | 'examples'}。 */
+export const TOPIC_TESTRUN_RUN = 'testrun:run'
+
+/** 页面 → Kotlin 发起提交;payload {challengeId}。 */
+export const TOPIC_SUBMISSION_SUBMIT = 'submission:submit'
+
+/** 测试/提交进行状态推送(Kotlin → 页面);payload {kind: 'test' | 'submit', challengeId: string | null, running}。 */
+export const TOPIC_CHALLENGE_BUSY = 'challenge:busy'
+
 declare global {
   interface Window {
     /** JBCefJSQuery 注入的 JS→Kotlin 发送函数。 */

@@ -8,7 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import SubmissionsApp from '../../src/pages/submissions/App.vue'
-import { resetGlobalBridgeHook } from '../../src/bridge/cq-bridge'
+import { TOPIC_CHALLENGE_BUSY, resetGlobalBridgeHook } from '../../src/bridge/cq-bridge'
 
 type FetchHandler = (url: string) => { status: number; body: unknown } | undefined
 
@@ -73,6 +73,60 @@ function mockListPage(items: unknown[], hasMore = false): void {
 }
 
 describe('submissions page', () => {
+
+  it('hides action buttons without challengeId', async () => {
+    window.history.replaceState({}, '', '/submissions/')
+    mockListPage([submissionItem('s-1')])
+    const wrapper = mount(SubmissionsApp)
+    await flushPromises()
+
+    expect(wrapper.findAll('.actions .btn')).toHaveLength(0)
+  })
+
+  it('sends submission:submit and testrun:run when buttons clicked with challengeId', async () => {
+    window.history.replaceState({}, '', '/submissions/?challengeId=c-1')
+    const cqSend = vi.fn()
+    window.cqSend = cqSend
+    mockListPage([submissionItem('s-1')])
+    const wrapper = mount(SubmissionsApp)
+    await flushPromises()
+
+    const buttons = wrapper.findAll('.actions .btn')
+    expect(buttons.map((b) => b.text())).toEqual(['测试', '提交'])
+    await buttons[1]!.trigger('click')
+    await buttons[0]!.trigger('click')
+    const sent = cqSend.mock.calls.map((call) => JSON.parse(String(call[0])))
+    expect(sent).toEqual([
+      { topic: 'submission:submit', payload: JSON.stringify({ challengeId: 'c-1' }) },
+      { topic: 'testrun:run', payload: JSON.stringify({ challengeId: 'c-1', mode: 'cases' }) },
+    ])
+  })
+
+  it('disables buttons while a challenge-wide submit is busy', async () => {
+    window.history.replaceState({}, '', '/submissions/?challengeId=c-1')
+    mockListPage([submissionItem('s-1')])
+    const wrapper = mount(SubmissionsApp)
+    await flushPromises()
+    const busy = (running: boolean): void => {
+      window.__cqBridge?.emit(
+        JSON.stringify({
+          topic: TOPIC_CHALLENGE_BUSY,
+          payload: JSON.stringify({ kind: 'submit', challengeId: null, running }),
+        }),
+      )
+    }
+
+    busy(true)
+    await flushPromises()
+    const buttons = wrapper.findAll('.actions .btn')
+    expect(buttons[1]!.text()).toBe('提交中…')
+    expect(buttons[1]!.attributes('disabled')).toBeDefined()
+    expect(buttons[0]!.attributes('disabled')).toBeUndefined()
+
+    busy(false)
+    await flushPromises()
+    expect(wrapper.find('.actions .btn:last-child').attributes('disabled')).toBeUndefined()
+  })
   it('renders rows with problem, language, verdict badge, time, memory and timestamp', async () => {
     mockListPage([
       submissionItem('s-1'),

@@ -5,7 +5,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import TestCasesApp from '../../src/pages/testcases/App.vue'
-import { TOPIC_TESTRUN_RESULT, resetGlobalBridgeHook } from '../../src/bridge/cq-bridge'
+import { TOPIC_CHALLENGE_BUSY, TOPIC_TESTRUN_RESULT, resetGlobalBridgeHook } from '../../src/bridge/cq-bridge'
 
 interface CaseRow {
   id: string
@@ -101,7 +101,7 @@ describe('testcases page', () => {
 
     const draft = wrapper.find('textarea')
     await draft.setValue('3 4')
-    await wrapper.find('.btn--primary').trigger('click')
+    await wrapper.find('.case__actions .btn--primary').trigger('click')
     await flushPromises()
 
     expect(posted).toHaveLength(1)
@@ -115,7 +115,7 @@ describe('testcases page', () => {
     await wrapper.find('.case__summary').trigger('click')
     const editor = wrapper.findAll('textarea')
     await editor[0]!.setValue('new input')
-    await wrapper.find('.btn--primary').trigger('click')
+    await wrapper.find('.case__actions .btn--primary').trigger('click')
     await flushPromises()
 
     expect(items[0]!.input).toBe('new input')
@@ -213,6 +213,61 @@ describe('testcases page', () => {
     expect(wrapper.find('.results__error').text()).toContain('Line 3: expectation failed')
     expect(wrapper.find('.results__table').exists()).toBe(false)
     expect(wrapper.text()).toContain('编译错误')
+  })
+
+  it('sends testrun:run with payload when toolbar buttons clicked', async () => {
+    const cqSend = vi.fn()
+    window.cqSend = cqSend
+    const wrapper = await mountWithChallenge()
+    cqSend.mockClear()
+
+    const buttons = wrapper.findAll('.toolbar .btn')
+    expect(buttons.map((b) => b.text())).toEqual(['提交测试', '全示例测试', '提交'])
+
+    await buttons[0]!.trigger('click')
+    await buttons[1]!.trigger('click')
+    const sent = cqSend.mock.calls.map((call) => JSON.parse(String(call[0])))
+    expect(sent).toEqual([
+      { topic: 'testrun:run', payload: JSON.stringify({ challengeId: 'c-1', mode: 'cases' }) },
+      { topic: 'testrun:run', payload: JSON.stringify({ challengeId: 'c-1', mode: 'examples' }) },
+    ])
+    await buttons[2]!.trigger('click')
+    expect(JSON.parse(String(cqSend.mock.calls[2]![0])).topic).toBe('submission:submit')
+  })
+
+  it('disables three action buttons while busy and restores after', async () => {
+    const wrapper = await mountWithChallenge()
+    const buttons = wrapper.findAll('.toolbar .btn')
+
+    const busy = (running: boolean): void => {
+      window.__cqBridge?.emit(
+        JSON.stringify({
+          topic: TOPIC_CHALLENGE_BUSY,
+          payload: JSON.stringify({ kind: 'test', challengeId: 'c-1', running }),
+        }),
+      )
+    }
+    busy(true)
+    await flushPromises()
+    expect(buttons[0]!.text()).toBe('测试中…')
+    expect(buttons[0]!.attributes('disabled')).toBeDefined()
+    expect(buttons[1]!.attributes('disabled')).toBeDefined()
+    expect(buttons[2]!.attributes('disabled')).toBeUndefined()
+
+    busy(false)
+    await flushPromises()
+    expect(buttons[0]!.text()).toBe('提交测试')
+    expect(buttons[1]!.attributes('disabled')).toBeUndefined()
+  })
+
+  it('disables action buttons when no challenge is selected', async () => {
+    window.history.replaceState({}, '', '/testcases/')
+    const wrapper = mount(TestCasesApp)
+    await flushPromises()
+
+    const buttons = wrapper.findAll('.toolbar .btn')
+    expect(buttons).toHaveLength(3)
+    buttons.forEach((b) => expect(b.attributes('disabled')).toBeDefined())
   })
 
   it('clears bridge readiness polling timer on unmount', () => {

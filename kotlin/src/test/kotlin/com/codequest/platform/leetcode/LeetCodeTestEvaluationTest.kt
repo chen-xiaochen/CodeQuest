@@ -71,11 +71,14 @@ class LeetCodeTestEvaluationTest {
         val delays: MutableList<Long>,
     )
 
-    /** checkBodies 按序消费,耗尽后重复最后一项(超时场景恒 PENDING)。 */
+    /** checkBodies 按序消费,耗尽后重复最后一项(超时场景恒 PENDING);useDefaultConfig 取服务默认轮询配置。 */
     private fun fixture(
         variant: LeetCodeVariant = LeetCodeVariant.LEETCODE,
         checkBodies: List<String>,
         maxAttempts: Int = 20,
+        useDefaultConfig: Boolean = false,
+        onCheck: () -> Unit = {},
+        delayFn: (Long) -> Unit = {},
     ): Harness {
         val transport = FakeOJTransport()
         var checkIndex = 0
@@ -86,6 +89,7 @@ class LeetCodeTestEvaluationTest {
                 req.method == "GET" && req.url.endsWith("/submissions/detail/runcode_123456/check/") -> {
                     val body = checkBodies[checkIndex.coerceAtMost(checkBodies.lastIndex)]
                     checkIndex++
+                    onCheck()
                     body
                 }
                 else -> throw OJException("unexpected ${req.method} ${req.url}")
@@ -97,10 +101,17 @@ class LeetCodeTestEvaluationTest {
                 variant = variant,
                 api = LeetCodeApi(variant, transport),
                 pollConfig =
-                com.codequest.spi.BaseSubmissionFlow.PollConfig(
-                    maxAttempts = maxAttempts,
-                ),
-                delayFn = { ms -> delays += ms },
+                if (useDefaultConfig) {
+                    LeetCodeTestEvaluationService.DEFAULT_POLL_CONFIG
+                } else {
+                    com.codequest.spi.BaseSubmissionFlow.PollConfig(
+                        maxAttempts = maxAttempts,
+                    )
+                },
+                delayFn = { ms ->
+                    delays += ms
+                    delayFn(ms)
+                },
             )
         return Harness(service, transport, delays)
     }
@@ -188,6 +199,25 @@ class LeetCodeTestEvaluationTest {
         // 退避节奏 = BaseSubmissionFlow 语义:首次立即,后续 1s→2s→4s 指数(封顶前)
         assertEquals(listOf(1000L, 2000L, 4000L), harness.delays)
         assertEquals(4, harness.transport.recorded.count { it.method == "GET" && it.url.endsWith("/check/") })
+    }
+
+    @Test
+    fun `default poll config checks at 0, 1000, 2500 and 4500ms`() {
+        var clock = 0L
+        val checkTimes = mutableListOf<Long>()
+        val harness =
+            fixture(
+                checkBodies = listOf(pendingCheck),
+                useDefaultConfig = true,
+                onCheck = { checkTimes += clock },
+                delayFn = { ms -> clock += ms },
+            )
+
+        assertFailsWith<SubmissionTimeoutException> {
+            runBlocking { harness.service.watchTestRun(request).toList() }
+        }
+        assertEquals(listOf(0L, 1000L, 2500L, 4500L), checkTimes.take(4))
+        assertEquals(40, checkTimes.size)
     }
 
     @Test

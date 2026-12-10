@@ -13,6 +13,7 @@ import com.codequest.spi.AuthCapable
 import com.codequest.spi.SubmissionCapable
 import com.codequest.spi.SubmitRequest
 import com.codequest.ui.jcef.CQBridge
+import com.codequest.ui.toolwindow.ChallengeActionBridge
 import com.codequest.ui.toolwindow.ProblemViewTabNavigator
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.Service
@@ -24,7 +25,10 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.nio.file.Path
+import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.logging.Logger
 
 /**
@@ -78,12 +82,15 @@ class SubmissionCoordinator(
             return
         }
         ApplicationManager.getApplication().executeOnPooledThread<Any> {
+            // 页面「提交」按钮置灰(编辑器浮动栏发起的同样广播;challengeId 此时尚未知)
+            ChallengeActionBridge.broadcastBusy(ChallengeActionBridge.KIND_SUBMIT, null, true)
             try {
                 runBlocking { runSubmission(path, text) }
             } catch (error: Exception) {
                 logger.severe("Submission failed unexpectedly: $error")
                 notifySubmitFailure(error)
             } finally {
+                ChallengeActionBridge.broadcastBusy(ChallengeActionBridge.KIND_SUBMIT, null, false)
                 guard.end(path.toString())
             }
         }
@@ -126,6 +133,8 @@ class SubmissionCoordinator(
                     platform.info.displayName,
                 )
 
+        val startedAt = System.nanoTime()
+        val pollCount = AtomicInteger()
         val challengeName = target.challenge.name
         val progress = SubmissionNotifications.notifySubmitting(project, challengeName)
         val flow =
@@ -145,7 +154,7 @@ class SubmissionCoordinator(
                         ),
                     challengeId = target.challenge.id,
                     languageLabel = languageInfo.displayName,
-                    hooks = coordinatorHooks(platform, challengeName, progress),
+                    hooks = coordinatorHooks(platform, challengeName, progress) { pollCount.incrementAndGet() },
                 )
             SubmissionNotifications.notifyCompleted(project, challengeName, submission.verdict)
             broadcastUpdated(submission, challengeName, target.problem)
@@ -167,6 +176,15 @@ class SubmissionCoordinator(
         } catch (error: Exception) {
             notifySubmitFailure(error)
         } finally {
+            logger.info(
+                String.format(
+                    Locale.ROOT,
+                    "Submission timing: total=%dms, polls=%d, problem=%s",
+                    TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt),
+                    pollCount.get(),
+                    target.problem.remoteId,
+                ),
+            )
             progress.expire()
         }
     }
@@ -176,8 +194,10 @@ class SubmissionCoordinator(
         platform: com.codequest.spi.OJPlatform,
         challengeName: String,
         progress: com.intellij.notification.Notification,
+        onPoll: () -> Unit = {},
     ) = object : SubmissionFlow.Hooks {
         override fun onState(result: SubmissionResult) {
+            onPoll()
             if (result == SubmissionResult.Judging) {
                 progress.setContent(PluginBundle.message("submission.progress.judging", challengeName))
             }

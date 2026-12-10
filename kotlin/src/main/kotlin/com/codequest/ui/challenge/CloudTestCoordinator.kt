@@ -18,6 +18,7 @@ import com.codequest.ui.submission.SubmissionGuard
 import com.codequest.ui.submission.SubmissionNotifications
 import com.codequest.ui.submission.SubmissionPlatforms
 import com.codequest.ui.submission.SubmitRegionExtractor
+import com.codequest.ui.toolwindow.ChallengeActionBridge
 import com.codequest.ui.toolwindow.ProblemViewTabNavigator
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.Service
@@ -29,6 +30,9 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.nio.file.Path
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import java.util.logging.Logger
 
 /**
@@ -37,7 +41,7 @@ import java.util.logging.Logger
  *
  * 时序(EDT 只做保存/读文本/门禁,网络与查库全部在 pooled 线程):
  * 定位挑战 → 区域标记提取(缺标记文案同提交流程)→ 拼数据源 dataInput →
- * questionId 经平台 fetchProblemDetail 换取(全示例路径与 exampleTestcases 同次)→
+ * questionId 经平台 fetchProblemDetail 换取后入内存表,同题再测直接取(全示例路径仍取详情换 exampleTestcases)→
  * TestEvaluationCapable.watchTestRun 收集至终态 → 右窗「测试用例」tab 展示
  * (1.5.0 起对话框删除):经 [ProblemViewTabNavigator] 激活右窗并选中测试用例
  * tab,结果 JSON 经桥 `testrun:result` 推送页面([TestRunResultState.resultPayload]
@@ -57,6 +61,9 @@ class CloudTestCoordinator(
     private val logger = Logger.getLogger(CloudTestCoordinator::class.java.name)
 
     private val guard = SubmissionGuard()
+
+    /** questionId 内存表(`platformId:remoteId` → questionId),同题再次云测不再为 questionId 联网。 */
+    private val questionIds = ConcurrentHashMap<String, String>()
 
     /** 测试用例 tab 的桥引用(随 tab 内容创建/销毁挂接)。 */
     @Volatile
@@ -144,11 +151,29 @@ class CloudTestCoordinator(
         text: String,
         source: TestSource,
     ) {
+        val flowStart = System.nanoTime()
         val gate = project.getService(ChallengeEditorGate::class.java)
         val target =
             gate.targetFor(path)
                 ?: return notify(TestRunPrep.messageKey(TestRunPrep.Refusal.NOT_CHALLENGE_FILE))
+        val locatedAt = System.nanoTime()
+        // 页面「提交测试/全示例测试」按钮置灰(编辑器浮动栏发起的同样广播)
+        ChallengeActionBridge.broadcastBusy(ChallengeActionBridge.KIND_TEST, target.challenge.id.value, true)
+        try {
+            runLocatedTest(target, text, source, flowStart, locatedAt)
+        } finally {
+            ChallengeActionBridge.broadcastBusy(ChallengeActionBridge.KIND_TEST, target.challenge.id.value, false)
+        }
+    }
 
+    /** 定位成功后的测试主流程(pooled 线程);[flowStart]/[locatedAt] 为计时起点。 */
+    private suspend fun runLocatedTest(
+        target: ChallengeTarget,
+        text: String,
+        source: TestSource,
+        flowStart: Long,
+        locatedAt: Long,
+    ) {
         val code =
             extractCode(text, target.language.language)
                 ?: return // 缺区域标记:文案已在 extractCode 内通知(同提交流程)
@@ -156,6 +181,7 @@ class CloudTestCoordinator(
         val request =
             buildRequest(target, code, source)
                 ?: return // 无用例/无示例/平台不支持/未登录/语言或 questionId 缺失:文案已在 buildRequest 内通知
+        val preparedAt = System.nanoTime()
 
         val progress = SubmissionNotifications.notifyTesting(project, target.challenge.name)
         try {
@@ -166,6 +192,19 @@ class CloudTestCoordinator(
         } catch (error: AuthExpiredException) {
             notify("submission.error.authExpired", error.message.orEmpty())
         } finally {
+            val endedAt = System.nanoTime()
+            // 轮询段自 interpret 发起前起算,含发起耗时(发起时刻在 watchTestRun 内部,不单独拆分)
+            logger.info(
+                String.format(
+                    Locale.ROOT,
+                    "Cloud test timing: locate=%dms, prepare=%dms, poll=%dms(incl. interpret start), total=%dms, problem=%s",
+                    elapsedMs(flowStart, locatedAt),
+                    elapsedMs(locatedAt, preparedAt),
+                    elapsedMs(preparedAt, endedAt),
+                    elapsedMs(flowStart, endedAt),
+                    target.problem.remoteId,
+                ),
+            )
             progress.expire()
         }
     }
@@ -233,7 +272,7 @@ class CloudTestCoordinator(
     /**
      * 全示例测试发起前就绪(WP74):平台/登录/语言前置同工作区路径;questionId 与
      * exampleTestcases 同一次 fetchProblemDetail 取得(SPI 数据面现成通道,不引入
-     * REST/本地缓存);无(非空白)示例不发起云测(NO_EXAMPLES 文案)。
+     * REST;questionId 顺带回填内存表);无(非空白)示例不发起云测(NO_EXAMPLES 文案)。
      */
     private suspend fun buildExamplesRequest(
         target: ChallengeTarget,
@@ -258,7 +297,11 @@ class CloudTestCoordinator(
             return null
         }
         val detail = (platform as? ProblemQueryCapable)?.fetchProblemDetail(target.problem.remoteId)
-        val questionId = detail?.questionId?.takeIf { it.isNotBlank() }
+        val questionId =
+            detail
+                ?.questionId
+                ?.takeIf { it.isNotBlank() }
+                ?.also { questionIds[questionIdKey(target)] = it }
         if (detail == null || questionId == null) {
             notify(TestRunPrep.messageKey(TestRunPrep.Refusal.QUESTION_ID_MISSING))
             return null
@@ -283,7 +326,7 @@ class CloudTestCoordinator(
         )
     }
 
-    /** 拉用例 → 解析平台与语言 → 换取 questionId → 拼请求;任一前置不满足时通知并返回 null。 */
+    /** 拉用例 → 解析平台与语言 → 取 questionId(内存表优先)→ 拼请求;任一前置不满足时通知并返回 null。 */
     private suspend fun buildWorkspaceRequest(
         target: ChallengeTarget,
         code: String,
@@ -316,12 +359,14 @@ class CloudTestCoordinator(
             return null
         }
 
-        // interpret 请求体需要平台侧数字主档 id(remoteId 是 titleSlug,经详情换取)
+        // interpret 请求体需要平台侧数字主档 id(remoteId 是 titleSlug,经详情换取);内存表命中则不联网
         val questionId =
-            (platform as? ProblemQueryCapable)
-                ?.fetchProblemDetail(target.problem.remoteId)
-                ?.questionId
-                ?.takeIf { it.isNotBlank() }
+            questionIds[questionIdKey(target)]
+                ?: (platform as? ProblemQueryCapable)
+                    ?.fetchProblemDetail(target.problem.remoteId)
+                    ?.questionId
+                    ?.takeIf { it.isNotBlank() }
+                    ?.also { questionIds[questionIdKey(target)] = it }
         if (questionId == null) {
             notify(TestRunPrep.messageKey(TestRunPrep.Refusal.QUESTION_ID_MISSING))
             return null
@@ -340,6 +385,13 @@ class CloudTestCoordinator(
             inputs = cases.map { it.input },
         )
     }
+
+    private fun elapsedMs(
+        from: Long,
+        to: Long,
+    ): Long = TimeUnit.NANOSECONDS.toMillis(to - from)
+
+    private fun questionIdKey(target: ChallengeTarget): String = "${target.problem.platformId.value}:${target.problem.remoteId}"
 
     /** 收集 watchTestRun 至终态;流正常完成却无终态视为协议异常。 */
     private suspend fun watchTerminalResult(

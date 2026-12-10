@@ -10,7 +10,7 @@ import kotlinx.serialization.Serializable
  * 原版事实(旧 Scala runAnswer/getRunCodeResult):LeetCode 系为
  * `POST /problems/{slug}/interpret_solution/` → 轮询 `/submissions/detail/{interpretId}/check/`,
  * 终态条件 state == "SUCCESS"(区别于提交轮询的判定 isTerminal);轮询节奏
- * (1s 起步指数退避封顶 + 最大尝试次数)复用 [BaseSubmissionFlow.PollConfig] 语义,
+ * (1s 起步、1.5 倍退避、2s 封顶、最多 40 次)复用 [BaseSubmissionFlow.PollConfig] 语义,
  * 超时抛 [com.codequest.core.model.SubmissionTimeoutException]。
  *
  * 线程/协程约定见 [OJPlatform];实现只抛 core 领域异常体系。

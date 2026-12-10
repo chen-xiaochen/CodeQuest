@@ -11,6 +11,7 @@ import com.intellij.openapi.components.Service.Level
 import com.intellij.openapi.project.Project
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.nio.file.Files
 import java.nio.file.Path
 
 /** 编辑器文件定位到的挑战目标(WP55,即原 SubmissionCoordinator.Target 提为共享)。 */
@@ -77,6 +78,23 @@ class ChallengeEditorGate(
         return resolveWith(snapshot, path)
     }
 
+    /**
+     * challengeId → 挑战目标(测试用例/提交记录页按钮发起时定位入口文件);
+     * 挑战不存在或入口文件均不在磁盘上时 null。
+     */
+    suspend fun targetForChallenge(challengeId: String): ChallengeTarget? {
+        ensureFresh()
+        val state = snapshot
+        val entry = state.entries.firstOrNull { it.first.id.value == challengeId } ?: return null
+        val root = state.roots[challengeId] ?: return null
+        val problem = state.problems[entry.first.problemId.value] ?: return null
+        val language = entryLanguageOnDisk(root, entry.second) ?: return null
+        return ChallengeTarget(entry.first, language, problem)
+    }
+
+    /** 挑战语言入口文件的绝对路径(工作区根 + entryFilePath);快照无该挑战时 null。 */
+    fun entryFilePath(target: ChallengeTarget): Path? = snapshot.roots[target.challenge.id.value]?.resolve(target.language.entryFilePath)
+
     /** 非挂起快照查询(action.update 用,无 IO,数据最多滞后一个 TTL)。 */
     fun cachedIsChallengeFile(path: Path): Boolean = ChallengeFileMatcher.isChallengeFile(path, snapshot.roots.values)
 
@@ -138,3 +156,9 @@ class ChallengeEditorGate(
             listOf("leetcode", "leetcodecn", "codeforces", "atcoder", "luogu", "hackerrank")
     }
 }
+
+// ponytail: 页面无法选语言,多语言工作区取第一个入口文件在磁盘上存在的语言;需要时 payload 加 languageId
+internal fun entryLanguageOnDisk(
+    root: Path,
+    languages: List<ChallengeLanguage>,
+): ChallengeLanguage? = languages.firstOrNull { Files.isRegularFile(root.resolve(it.entryFilePath)) }

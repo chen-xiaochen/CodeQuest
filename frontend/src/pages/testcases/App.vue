@@ -3,7 +3,9 @@
  * 测试用例页(1.5.0,右窗「题面」工具窗三 tab 之一;底部挑战工具窗删除后承接
  * 用例管理):URL query `?challengeId=`(Kotlin 侧 ProblemViewTabNavigator 联动)
  * → `GET /api/testcases` 列表(输入/期望/来源徽标:平台样例|手动)→ 行内编辑
- * (点行展开输入/期望 textarea + 保存/删除)+「新增用例」(POST /api/testcases)。
+ * (点行展开输入/期望 textarea + 保存/删除)+「新增用例」(POST /api/testcases);
+ * 工具栏「提交测试」「全示例测试」「提交」三键经桥 `testrun:run` / `submission:submit`
+ * 发起(Kotlin 侧按 challengeId 取入口文件),`challenge:busy` 期间置灰。
  *
  * 底部「云端测试结果」区:Kotlin 侧 CloudTestCoordinator 经桥 `testrun:result`
  * 推送(X/Y 汇总 + 每用例输入/期望/实际/通过标记;CE/RE 以全文区替代表格);
@@ -12,7 +14,14 @@
  */
 import { onMounted, onUnmounted, ref } from 'vue'
 import AppShell from '../../components/AppShell.vue'
-import { TOPIC_TESTRUN_LATEST, TOPIC_TESTRUN_RESULT, cqBridge } from '../../bridge/cq-bridge'
+import {
+  TOPIC_CHALLENGE_BUSY,
+  TOPIC_SUBMISSION_SUBMIT,
+  TOPIC_TESTRUN_LATEST,
+  TOPIC_TESTRUN_RESULT,
+  TOPIC_TESTRUN_RUN,
+  cqBridge,
+} from '../../bridge/cq-bridge'
 import {
   describeError,
   createTestCase,
@@ -171,7 +180,39 @@ function handleTestRunResult(payload: unknown): void {
   const data = payload as TestRunPayload | null
   if (!data || typeof data.challengeId !== 'string') return
   result.value = data
+  busyTest.value = false
   adoptChallengeId(data.challengeId)
+}
+
+// ---------------------------------------------------------------------------
+// 工具栏动作键(提交测试 / 全示例测试 / 提交)
+// ---------------------------------------------------------------------------
+
+const busyTest = ref(false)
+const busySubmit = ref(false)
+
+function runTest(mode: 'cases' | 'examples'): void {
+  if (!challengeId.value || busyTest.value) return
+  sendWhenReady(TOPIC_TESTRUN_RUN, { challengeId: challengeId.value, mode })
+}
+
+function submit(): void {
+  if (!challengeId.value || busySubmit.value) return
+  sendWhenReady(TOPIC_SUBMISSION_SUBMIT, { challengeId: challengeId.value })
+}
+
+interface BusyPayload {
+  kind: 'test' | 'submit'
+  challengeId: string | null
+  running: boolean
+}
+
+/** 桥推送 challengeId 为 null(发起时尚未知)或与本页一致时生效。 */
+function handleBusy(payload: unknown): void {
+  const data = payload as BusyPayload | null
+  if (!data || (data.challengeId != null && data.challengeId !== challengeId.value)) return
+  if (data.kind === 'test') busyTest.value = data.running
+  else if (data.kind === 'submit') busySubmit.value = data.running
 }
 
 // 卸载时清掉桥就绪轮询定时器,避免组件销毁后回调继续访问 window
@@ -190,6 +231,7 @@ function sendWhenReady(topic: string, payload: unknown, tries = 20): void {
 }
 
 let offResult: (() => void) | null = null
+let offBusy: (() => void) | null = null
 onMounted(() => {
   if (challengeId.value) {
     void load()
@@ -197,6 +239,7 @@ onMounted(() => {
     sendWhenReady(TOPIC_TESTRUN_LATEST, { challengeId: challengeId.value })
   }
   offResult = bridge.on(TOPIC_TESTRUN_RESULT, handleTestRunResult)
+  offBusy = bridge.on(TOPIC_CHALLENGE_BUSY, handleBusy)
 })
 
 onUnmounted(() => {
@@ -206,6 +249,8 @@ onUnmounted(() => {
   }
   offResult?.()
   offResult = null
+  offBusy?.()
+  offBusy = null
 })
 </script>
 
@@ -216,17 +261,27 @@ onUnmounted(() => {
       ? (challengeName ? `${challengeName} 的测试用例(编辑后即可「提交测试」)。` : `挑战工作区(${challengeId})的测试用例。`)
       : '当前挑战工作区的测试用例与云端测试结果。'"
   >
+    <div class="toolbar">
+      <button v-if="challengeId" type="button" class="toolbar__add" :disabled="saving" @click="startCreate">
+        新增用例
+      </button>
+      <span v-if="challengeId" class="toolbar__count">{{ items.length }} 条</span>
+      <button type="button" class="btn" :disabled="!challengeId || busyTest" @click="runTest('cases')">
+        {{ busyTest ? '测试中…' : '提交测试' }}
+      </button>
+      <button type="button" class="btn" :disabled="!challengeId || busyTest" @click="runTest('examples')">
+        全示例测试
+      </button>
+      <button type="button" class="btn btn--primary" :disabled="!challengeId || busySubmit" @click="submit">
+        {{ busySubmit ? '提交中…' : '提交' }}
+      </button>
+    </div>
+
     <p v-if="!challengeId" class="state">
       还没有选中的挑战——先在「题面」页打开题目并点击「一键开刷」,再回到本页管理测试用例。
     </p>
 
     <template v-else>
-      <div class="toolbar">
-        <button type="button" class="toolbar__add" :disabled="saving" @click="startCreate">
-          新增用例
-        </button>
-        <span class="toolbar__count">{{ items.length }} 条</span>
-      </div>
 
       <p v-if="error" class="state state--error" role="alert">
         {{ error }}
@@ -287,11 +342,11 @@ onUnmounted(() => {
       </ul>
     </template>
 
-    <!-- 云端测试结果(桥 testrun:result 推送;编辑器「提交测试/全示例测试」触发,mode 区分标题) -->
+    <!-- 云端测试结果(桥 testrun:result 推送;编辑器或本页「提交测试/全示例测试」触发,mode 区分标题) -->
     <section class="results" aria-label="云端测试结果">
       <h2 class="results__title">{{ result?.mode === 'examples' ? '全部示例测试结果' : '云端测试结果' }}</h2>
 
-      <p v-if="!result" class="state">编辑器里点「提交测试」,云端测试结果会显示在这里。</p>
+      <p v-if="!result" class="state">点上方「提交测试」,云端测试结果会显示在这里。</p>
 
       <template v-else-if="result.errorText">
         <p class="results__summary">
@@ -335,16 +390,6 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.state__retry {
-  margin-left: 10px;
-  padding: 2px 10px;
-  border: 1px solid var(--cq-border);
-  border-radius: 6px;
-  background: var(--cq-panel-raised);
-  color: var(--cq-fg);
-  cursor: pointer;
-}
-
 .toolbar {
   display: flex;
   align-items: center;
@@ -367,7 +412,7 @@ onUnmounted(() => {
 }
 
 .toolbar__add:disabled {
-  opacity: 0.6;
+  opacity: 0.55;
   cursor: default;
 }
 
@@ -419,7 +464,7 @@ onUnmounted(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: ui-monospace, 'JetBrains Mono', Consolas, monospace;
+  font-family: var(--cq-mono);
 }
 
 .case__expected {
@@ -428,7 +473,7 @@ onUnmounted(() => {
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--cq-muted);
-  font-family: ui-monospace, 'JetBrains Mono', Consolas, monospace;
+  font-family: var(--cq-mono);
 }
 
 .badge {
@@ -436,6 +481,7 @@ onUnmounted(() => {
   padding: 1px 8px;
   border-radius: 999px;
   font-size: 11px;
+  font-weight: 600;
   white-space: nowrap;
 }
 
@@ -472,7 +518,7 @@ onUnmounted(() => {
   border-radius: 6px;
   background: var(--cq-panel-raised);
   color: var(--cq-fg);
-  font-family: ui-monospace, 'JetBrains Mono', Consolas, monospace;
+  font-family: var(--cq-mono);
   font-size: 12px;
   line-height: 1.5;
 }
@@ -486,30 +532,6 @@ onUnmounted(() => {
 .case__actions {
   display: flex;
   gap: 8px;
-}
-
-.btn {
-  padding: 3px 14px;
-  border: 1px solid var(--cq-border);
-  border-radius: 6px;
-  background: var(--cq-panel-raised);
-  color: var(--cq-fg);
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.btn:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-
-.btn--primary {
-  border-color: var(--cq-accent);
-}
-
-.btn--danger {
-  color: var(--cq-danger);
-  border-color: var(--cq-danger);
 }
 
 /* -------------------------------------------------------------------------
@@ -543,7 +565,7 @@ onUnmounted(() => {
   border: 1px solid var(--cq-danger);
   border-radius: 8px;
   color: var(--cq-danger);
-  font-family: ui-monospace, 'JetBrains Mono', Consolas, monospace;
+  font-family: var(--cq-mono);
   font-size: 12px;
   white-space: pre-wrap;
   word-break: break-word;
@@ -576,7 +598,7 @@ onUnmounted(() => {
 }
 
 .cell-mono {
-  font-family: ui-monospace, 'JetBrains Mono', Consolas, monospace;
+  font-family: var(--cq-mono);
   white-space: pre-wrap;
   word-break: break-word;
   max-width: 260px;

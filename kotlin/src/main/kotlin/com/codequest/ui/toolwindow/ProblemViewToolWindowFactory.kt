@@ -153,8 +153,14 @@ class ProblemViewToolWindowFactory :
             disposableName = "codequest.problem-view.testcases",
             fallbackText = fallbackText(KEY_TEST_CASES_TITLE, KEY_TEST_CASES_DESCRIPTION),
             route = ROUTE_TEST_CASES,
-            configure = { _, bridge -> coordinator.attachBridge(bridge) },
-            onDisposed = { bridge -> coordinator.detachBridge(bridge) },
+            configure = { _, bridge ->
+                coordinator.attachBridge(bridge)
+                ChallengeActionBridge.register(project, bridge)
+            },
+            onDisposed = { bridge ->
+                coordinator.detachBridge(bridge)
+                ChallengeActionBridge.detach(bridge)
+            },
         )
     }
 
@@ -165,8 +171,14 @@ class ProblemViewToolWindowFactory :
             disposableName = "codequest.problem-view.submissions",
             fallbackText = fallbackText(KEY_SUBMISSIONS_TITLE, KEY_SUBMISSIONS_DESCRIPTION),
             route = ROUTE_SUBMISSIONS,
-            configure = { _, bridge -> coordinator.attachSubmissionsBridge(bridge) },
-            onDisposed = { bridge -> coordinator.detachSubmissionsBridge(bridge) },
+            configure = { _, bridge ->
+                coordinator.attachSubmissionsBridge(bridge)
+                ChallengeActionBridge.register(project, bridge)
+            },
+            onDisposed = { bridge ->
+                coordinator.detachSubmissionsBridge(bridge)
+                ChallengeActionBridge.detach(bridge)
+            },
         )
     }
 
