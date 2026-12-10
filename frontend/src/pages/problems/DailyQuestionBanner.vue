@@ -119,7 +119,7 @@ function openDailyQuestion(): void {
 .daily__date {
   font-size: 11px;
   color: var(--cq-muted);
-  font-family: ui-monospace, 'JetBrains Mono', Consolas, monospace;
+  font-family: var(--cq-mono);
   white-space: nowrap;
 }
 
@@ -133,7 +133,7 @@ function openDailyQuestion(): void {
 .daily__id {
   font-size: 11px;
   color: var(--cq-muted);
-  font-family: ui-monospace, 'JetBrains Mono', Consolas, monospace;
+  font-family: var(--cq-mono);
   white-space: nowrap;
 }
 

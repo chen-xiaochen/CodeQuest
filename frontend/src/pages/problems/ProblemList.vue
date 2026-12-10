@@ -127,7 +127,7 @@ function ratingTitle(item: RatingFields): string {
   min-width: 30px;
   text-align: right;
   font-size: 11px;
-  font-family: ui-monospace, 'JetBrains Mono', Consolas, monospace;
+  font-family: var(--cq-mono);
   color: var(--cq-muted);
 }
 
@@ -229,7 +229,7 @@ function ratingTitle(item: RatingFields): string {
   min-width: 48px;
   font-size: 11px;
   color: var(--cq-muted);
-  font-family: ui-monospace, 'JetBrains Mono', Consolas, monospace;
+  font-family: var(--cq-mono);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -291,5 +291,18 @@ function ratingTitle(item: RatingFields): string {
   line-height: 18px;
   color: var(--cq-muted);
   white-space: nowrap;
+}
+
+/* 窄宽:隐藏副标题,题号按内容收窄,把宽度让给标题 */
+@media (max-width: 480px) {
+  .problems__title-alt {
+    display: none;
+  }
+
+  .problems__remote {
+    flex: 0 0 auto;
+    min-width: 0;
+    max-width: 72px;
+  }
 }
 </style>

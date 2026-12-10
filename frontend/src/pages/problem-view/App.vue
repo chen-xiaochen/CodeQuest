@@ -399,7 +399,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <AppShell title="题面" subtitle="题目描述渲染(净化后的 HTML / Markdown)。">
+  <AppShell title="题面">
     <!-- WP41:整页缩放工具栏(题面与阅读器共用;不持久化,加载即 100%) -->
     <div v-if="platform && remoteId" class="zoombar" role="toolbar" aria-label="页面缩放">
       <button
@@ -459,7 +459,12 @@ onUnmounted(() => {
         </h2>
         <p class="statement-header__meta">
           <span class="diff-badge" :class="difficultyClass(detail.difficulty)">{{ detail.difficulty }}</span>
-          <span class="statement-header__source" :data-source="detail.source">{{ detail.source }}</span>
+          <span
+            v-if="detail.source === 'cache'"
+            class="statement-header__source"
+            :data-source="detail.source"
+            >{{ detail.source }}</span
+          >
           <!-- WP65:题目计时角标(会话级;AC 停表定格,切题重置;点按切换开关) -->
           <button
             type="button"
@@ -605,38 +610,14 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.state__retry {
-  margin-left: 10px;
-  padding: 2px 10px;
-  border: 1px solid var(--cq-border);
-  border-radius: 6px;
-  background: var(--cq-panel-raised);
-  color: var(--cq-fg);
-  cursor: pointer;
-}
-
-/* 1.0.x:浏览链路登录入口(auth-expired 错误态);视觉与 Retry 同级 */
-.state__login {
-  margin-left: 10px;
-  padding: 2px 10px;
-  border: 1px solid var(--cq-danger);
-  border-radius: 6px;
-  background: var(--cq-panel-raised);
-  color: var(--cq-danger);
-  cursor: pointer;
-}
-
-.state__login:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-
-/* WP41:整页缩放工具栏(−/100%/+;题面与阅读器共用一个浏览器级缩放) */
+/* WP41:整页缩放工具栏(−/100%/+;题面与阅读器共用一个浏览器级缩放)
+ * 绝对定位贴内容区右上角,与题号行同行,不单独占一行 */
 .zoombar {
+  position: absolute;
+  top: 16px;
+  right: 16px;
   display: flex;
-  justify-content: flex-end;
   gap: 4px;
-  margin-bottom: 8px;
 }
 
 .zoombar__btn {
@@ -657,6 +638,8 @@ onUnmounted(() => {
 
 .statement-header {
   margin-bottom: 12px;
+  /* 缩放栏绝对定位占头部右上约 24px 高,预留出这段高度,长标题/题号/提示文字都不会钻进缩放栏底下 */
+  padding-top: 26px;
 }
 
 .statement-header__title {
@@ -669,7 +652,7 @@ onUnmounted(() => {
   display: block;
   font-size: 11px;
   color: var(--cq-muted);
-  font-family: ui-monospace, 'JetBrains Mono', Consolas, monospace;
+  font-family: var(--cq-mono);
 }
 
 .statement-header__meta {
@@ -681,8 +664,14 @@ onUnmounted(() => {
   color: var(--cq-muted);
 }
 
+.statement-header__start,
+.statement-header__meta a {
+  white-space: nowrap;
+}
+
 .statement-header__source {
   padding: 1px 8px;
+  font-size: 11px;
   border: 1px solid var(--cq-border);
   border-radius: 999px;
 }
@@ -699,7 +688,7 @@ onUnmounted(() => {
   border-radius: 6px;
   background: none;
   cursor: pointer;
-  font-family: ui-monospace, 'JetBrains Mono', Consolas, monospace;
+  font-family: var(--cq-mono);
   font-variant-numeric: tabular-nums;
   font-size: 11px;
   color: var(--cq-muted);
@@ -713,17 +702,6 @@ onUnmounted(() => {
 .statement-header__timer--stopped {
   color: var(--cq-success);
   border-color: var(--cq-success);
-}
-
-/* WP65:AC 停表 toast(本题耗时,4s 自动消失) */
-.timer-toast {
-  margin: 0 0 8px;
-  padding: 4px 12px;
-  border: 1px solid var(--cq-success);
-  border-radius: 8px;
-  background: var(--cq-panel);
-  font-size: 12px;
-  color: var(--cq-success);
 }
 
 /* 1.0.x:一键开刷(题面数据自动带入,选语言即建工作区) */

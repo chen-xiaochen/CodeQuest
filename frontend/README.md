@@ -24,7 +24,7 @@ html 入口按 Vite 多页标准布局放在根级 `<page>/` 目录(产物路径
 ```bash
 cd frontend
 npm install        # 慢/被墙可加 --registry=https://registry.npmmirror.com
-npm run dev        # http://localhost:5173/ ,/problems/ 等路由已配 dev 重写
+npm run dev        # http://localhost:5173/ ,/problems/ 等 /<page>/ 地址直达对应页面
 npm test           # Vitest(桥协议 mock + 页面渲染冒烟)
 npm run build      # vue-tsc 类型检查 + vite build → frontend/dist/
 ```

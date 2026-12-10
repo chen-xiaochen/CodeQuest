@@ -204,7 +204,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <AppShell title="竞赛" subtitle="竞赛开始时间、阶段与提醒订阅;平台需登录后可选。">
+  <AppShell title="竞赛">
     <!-- WP50:全未登录引导(不回落力扣——力扣无竞赛能力) -->
     <p v-if="!error && noneLoggedIn" class="state">
       当前无已登录平台,请在题库页账号区登录;登录 CodeForces 后,竞赛会出现在这里。
@@ -313,22 +313,6 @@ onMounted(async () => {
   flex-wrap: wrap;
 }
 
-.tabs__item {
-  padding: 5px 14px;
-  border: 1px solid var(--cq-border);
-  border-radius: 999px;
-  background: var(--cq-panel);
-  color: var(--cq-fg);
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.tabs__item--active {
-  background: var(--cq-accent-soft);
-  border-color: var(--cq-accent);
-  color: var(--cq-accent);
-}
-
 .contests {
   list-style: none;
   margin: 12px 0 0;
@@ -373,7 +357,7 @@ onMounted(async () => {
 .contests__remote {
   font-size: 11px;
   color: var(--cq-muted);
-  font-family: ui-monospace, 'JetBrains Mono', Consolas, monospace;
+  font-family: var(--cq-mono);
 }
 
 .contests__meta {
@@ -385,44 +369,26 @@ onMounted(async () => {
   color: var(--cq-muted);
 }
 
-.phase-badge {
-  display: inline-block;
-  padding: 1px 8px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 600;
-  border: 1px solid transparent;
-}
-
 .phase-badge--BEFORE {
-  color: var(--cq-accent);
-  border-color: var(--cq-accent);
-  background: var(--cq-accent-soft);
+  background: var(--cq-accent);
 }
 
 .phase-badge--CODING {
-  color: var(--cq-success);
-  border-color: var(--cq-success);
-  background: var(--cq-panel-raised);
+  background: var(--cq-success);
 }
 
 .phase-badge--PENDING_SYSTEM_TEST,
 .phase-badge--SYSTEM_TEST {
-  color: var(--cq-warning);
-  border-color: var(--cq-warning);
-  background: var(--cq-panel-raised);
+  background: var(--cq-warning);
 }
 
 .phase-badge--FINISHED {
-  color: var(--cq-muted);
-  border-color: var(--cq-border);
-  background: var(--cq-panel-raised);
+  background: var(--cq-diff-other);
 }
 
 .contests__actions {
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
+  align-items: center;
   gap: 6px;
   flex-shrink: 0;
 }
@@ -486,7 +452,7 @@ onMounted(async () => {
   font-size: 11px;
   font-weight: 600;
   color: var(--cq-accent);
-  font-family: ui-monospace, 'JetBrains Mono', Consolas, monospace;
+  font-family: var(--cq-mono);
 }
 
 .contests__problem-title {
@@ -513,5 +479,6 @@ onMounted(async () => {
   font-size: 11px;
   color: var(--cq-muted);
   cursor: pointer;
+  white-space: nowrap;
 }
 </style>

@@ -48,6 +48,7 @@ defineProps<{
 }
 
 .cq-shell__main {
+  position: relative;
   flex: 1;
   padding: 16px;
 }

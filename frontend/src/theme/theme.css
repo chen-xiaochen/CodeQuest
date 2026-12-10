@@ -16,6 +16,9 @@
 :root {
   color-scheme: light;
 
+  /* 等宽字体栈(亮暗同一值,取 IDE 等宽字体优先) */
+  --cq-mono: ui-monospace, 'JetBrains Mono', Consolas, monospace;
+
   /* ---- 基础表面/文字(亮色默认) ---- */
   --cq-bg: var(--jb-background, #ffffff);
   --cq-fg: var(--jb-foreground, #1f2328);
@@ -175,7 +178,8 @@ a {
 }
 
 
-.diff-badge {
+.diff-badge,
+.phase-badge {
   display: inline-block;
   padding: 1px 8px;
   border-radius: 999px;
@@ -223,6 +227,128 @@ a {
 }
 
 .pager__more:disabled {
-  opacity: 0.6;
+  opacity: 0.55;
   cursor: default;
+}
+
+/* ---- 按钮:错误态重试 / 登录入口,测试用例与提交记录页的通用按钮 ---- */
+.state__retry {
+  margin-left: 10px;
+  padding: 2px 10px;
+  border: 1px solid var(--cq-border);
+  border-radius: 6px;
+  background: var(--cq-panel-raised);
+  color: var(--cq-fg);
+  cursor: pointer;
+}
+
+.state__login {
+  margin-left: 10px;
+  padding: 2px 10px;
+  border: 1px solid var(--cq-danger);
+  border-radius: 6px;
+  background: var(--cq-panel-raised);
+  color: var(--cq-danger);
+  cursor: pointer;
+}
+
+.state__login:disabled {
+  opacity: 0.55;
+}
+
+.btn {
+  padding: 3px 14px;
+  border: 1px solid var(--cq-border);
+  border-radius: 6px;
+  background: var(--cq-panel-raised);
+  color: var(--cq-fg);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.btn:disabled {
+  opacity: 0.55;
+}
+
+.btn--primary {
+  background: var(--cq-accent);
+  color: var(--cq-accent-fg);
+  border-color: var(--cq-accent);
+}
+
+.btn--primary:hover:not(:disabled) {
+  filter: brightness(0.95);
+}
+
+.btn--danger {
+  color: var(--cq-danger);
+  border-color: var(--cq-danger);
+}
+
+/* ---- 表单控件基线:下拉与输入框;各页 scoped 只留尺寸差异 ---- */
+select,
+input:not([type='checkbox']):not([type='radio']) {
+  padding: 4px 8px;
+  border: 1px solid var(--cq-border);
+  border-radius: 6px;
+  background: var(--cq-panel-raised);
+  color: var(--cq-fg);
+  font-size: 13px;
+}
+
+:disabled {
+  cursor: default;
+}
+
+/* ---- tab 胶囊:题库子视图 / 提交详情 / 竞赛平台 ---- */
+.subviews__tab,
+.detail__tab,
+.tabs__item {
+  padding: 5px 14px;
+  border: 1px solid var(--cq-border);
+  border-radius: 999px;
+  background: var(--cq-panel);
+  color: var(--cq-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.subviews__tab--on,
+.detail__tab--active,
+.tabs__item--active {
+  background: var(--cq-accent-soft);
+  border-color: var(--cq-accent);
+  color: var(--cq-accent);
+}
+
+.subviews__tab:not(.subviews__tab--on):hover,
+.detail__tab:not(.detail__tab--active):hover,
+.tabs__item:not(.tabs__item--active):hover {
+  color: var(--cq-fg);
+}
+
+/* ---- 提示条:成功 / 失败短暂提示 ---- */
+.rating-toast,
+.remote-sync__toast,
+.timer-toast {
+  margin: 0 0 10px;
+  padding: 6px 12px;
+  border: 1px solid var(--cq-border);
+  border-radius: 8px;
+  background: var(--cq-panel);
+  font-size: 12px;
+  color: var(--cq-fg);
+}
+
+.timer-toast,
+.rating-toast--ok,
+.remote-sync__toast--ok {
+  border-color: var(--cq-success);
+  color: var(--cq-success);
+}
+
+.rating-toast--error,
+.remote-sync__toast--error {
+  border-color: var(--cq-danger);
+  color: var(--cq-danger);
 }

@@ -105,6 +105,23 @@ function happyHandler(): FetchHandler {
   }
 }
 
+describe('problem-view source badge', () => {
+  it('shows the source badge only for cache', async () => {
+    handler = happyHandler()
+    const remote = mount(ProblemViewApp)
+    await flushPromises()
+    expect(remote.find('.statement-header__source').exists()).toBe(false)
+
+    handler = (url) =>
+      url.startsWith('/api/problem/P1001') && !url.includes('solutions')
+        ? { status: 200, body: { ...DETAIL, source: 'cache' } }
+        : happyHandler()(url)
+    const cache = mount(ProblemViewApp)
+    await flushPromises()
+    expect(cache.find('.statement-header__source').text()).toBe('cache')
+  })
+})
+
 describe('problem-view solutions block', () => {
   it('renders statement and solution refs from both endpoints', async () => {
     handler = happyHandler()

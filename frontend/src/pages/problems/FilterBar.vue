@@ -23,6 +23,27 @@ export function isServerSort(mode: SortMode): mode is 'id' | 'difficulty' {
   return mode === 'id' || mode === 'difficulty'
 }
 
+/** 「重置」按钮显隐:关键字或任一筛选(状态/难度/题单/公司/知识点/排序)非默认值。 */
+export function hasActiveFilters(state: {
+  keyword: string
+  statusFilter: string
+  difficulty: string
+  favorite: string
+  company: string
+  selectedTags: string[]
+  sortMode: string
+}): boolean {
+  return (
+    state.keyword !== '' ||
+    state.statusFilter !== '' ||
+    state.difficulty !== '' ||
+    state.favorite !== '' ||
+    state.company !== '' ||
+    state.selectedTags.length > 0 ||
+    state.sortMode !== ''
+  )
+}
+
 const DIFFICULTY_OPTIONS = ['', 'easy', 'medium', 'hard'] as const
 
 const DIFFICULTY_LABELS: Record<string, string> = {
@@ -152,7 +173,6 @@ function toggleTag(slug: string): void {
   <div class="filter-bar">
     <!-- WP78:状态五档(含「未通过(非AC)」;本地过滤,不触发请求) -->
     <label class="filter-bar__field filter-bar__status">
-      <span class="filter-bar__label">状态</span>
       <select v-model="statusFilter">
         <option v-for="option in STATUS_OPTIONS" :key="option.value" :value="option.value">
           {{ option.label }}
@@ -161,7 +181,6 @@ function toggleTag(slug: string): void {
     </label>
 
     <label class="filter-bar__field filter-bar__difficulty">
-      <span class="filter-bar__label">难度</span>
       <select :value="difficulty" @change="onDifficultyChange">
         <option v-for="option in DIFFICULTY_OPTIONS" :key="option" :value="option">
           {{ DIFFICULTY_LABELS[option] }}
@@ -174,7 +193,6 @@ function toggleTag(slug: string): void {
       v-if="favorites !== null && (favorites.studyPlans.length > 0 || favorites.myFavorites.length > 0)"
       class="filter-bar__field filter-bar__favorite"
     >
-      <span class="filter-bar__label">题单</span>
       <select :value="favorite" @change="onFavoriteChange">
         <option value="">全部题库</option>
         <optgroup label="学习计划">
@@ -245,7 +263,6 @@ function toggleTag(slug: string): void {
 
     <!-- WP78:排序正式下拉(题号/难度带 sortBy 重拉;评分档本地;题单/公司模式禁用档) -->
     <label class="filter-bar__field filter-bar__sort">
-      <span class="filter-bar__label">排序</span>
       <select
         :value="sortMode"
         :title="sortMode === 'rating-asc' || sortMode === 'rating-desc' ? '评分排序仅对已加载条目生效' : undefined"
@@ -273,7 +290,7 @@ function toggleTag(slug: string): void {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  align-items: flex-end;
+  align-items: center;
 }
 
 .filter-bar__field {
@@ -284,18 +301,20 @@ function toggleTag(slug: string): void {
   color: var(--cq-muted);
 }
 
-.filter-bar__label {
-  font-size: 11px;
+/* 筛选行的下拉(状态/难度/题单/排序)不占满整行,等分收窄,窄宽下一排放得下 3 个;
+   min-width 保住下拉文字可读,放不下时弹层 trigger 自动换行 */
+.filter-bar > .filter-bar__field {
+  flex: 1 1 0;
+  max-width: 180px;
+  min-width: 108px;
 }
 
-.filter-bar__field select,
-.filter-bar__field input {
-  padding: 4px 8px;
-  border: 1px solid var(--cq-border);
-  border-radius: 6px;
-  background: var(--cq-panel-raised);
-  color: var(--cq-fg);
-  font-size: 13px;
+.filter-bar > .filter-bar__field select {
+  width: 100%;
+}
+
+.filter-bar__label {
+  font-size: 11px;
 }
 
 /* 知识点弹层:chips 进滚动容器 */
@@ -333,6 +352,18 @@ function toggleTag(slug: string): void {
   border-color: var(--cq-accent);
   color: var(--cq-accent);
   font-weight: 600;
+}
+
+/* 窄宽下行首三个弹层面板默认右对齐 trigger 会溢出视口左缘,改左对齐贴 trigger
+   (评分设置面板经 RatingSettings 转递,scope 属性不在其根上,故挂 .filter-bar 祖先);
+   宽宽下评分设置在行尾,保持右对齐不溢出右缘 */
+@media (max-width: 480px) {
+  .filter-bar :deep(.filter-bar__tags .cq-popover__panel),
+  .filter-bar :deep(.filter-bar__advanced .cq-popover__panel),
+  .filter-bar :deep(.filter-bar__settings .cq-popover__panel) {
+    right: auto;
+    left: 0;
+  }
 }
 
 .filter-bar__advanced-body {

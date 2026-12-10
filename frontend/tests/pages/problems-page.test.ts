@@ -253,15 +253,104 @@ describe('problems page', () => {
     await flushPromises()
 
     await wrapper.find('input[type="search"]').setValue('two')
-    // WP78 筛选行顺序:平台(0)/状态(1)/难度(2)/排序(3)
+    // WP78 筛选行顺序:平台(0)/状态(1)/难度(2)
     await wrapper.findAll('select')[2].setValue('easy')
-    await wrapper.find('form').trigger('submit')
+    await wrapper.find('input[type="search"]').trigger('keydown.enter')
     await flushPromises()
 
     expect(calls.length).toBeGreaterThanOrEqual(2)
     const last = calls[calls.length - 1]
     expect(last).toContain('keyword=two')
     expect(last).toContain('difficulty=easy')
+  })
+
+  it('debounces keyword input into a single request after 300ms', async () => {
+    const listCalls: string[] = []
+    handler = (url) => {
+      if (url.startsWith('/api/platforms')) {
+        return { status: 200, body: { platforms: [{ id: 'leetcode', displayName: 'LeetCode', anonymousBrowse: true }] } }
+      }
+      if (url.startsWith('/api/problems')) {
+        listCalls.push(url)
+        return { status: 200, body: { platform: 'leetcode', offset: 0, limit: 50, items: [], hasMore: false } }
+      }
+      return undefined
+    }
+    vi.useFakeTimers()
+    try {
+      const wrapper = mount(ProblemsApp)
+      await flushPromises()
+      const before = listCalls.length
+
+      const input = wrapper.find('input[type="search"]')
+      await input.setValue('t')
+      await input.setValue('tw')
+      await input.setValue('two')
+      await vi.advanceTimersByTimeAsync(299)
+      expect(listCalls.length).toBe(before)
+
+      await vi.advanceTimersByTimeAsync(1)
+      expect(listCalls.length).toBe(before + 1)
+      expect(listCalls[listCalls.length - 1]).toContain('keyword=two')
+      wrapper.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('enter key searches immediately and cancels the pending debounce', async () => {
+    const listCalls: string[] = []
+    handler = (url) => {
+      if (url.startsWith('/api/platforms')) {
+        return { status: 200, body: { platforms: [{ id: 'leetcode', displayName: 'LeetCode', anonymousBrowse: true }] } }
+      }
+      if (url.startsWith('/api/problems')) {
+        listCalls.push(url)
+        return { status: 200, body: { platform: 'leetcode', offset: 0, limit: 50, items: [], hasMore: false } }
+      }
+      return undefined
+    }
+    vi.useFakeTimers()
+    try {
+      const wrapper = mount(ProblemsApp)
+      await flushPromises()
+      const before = listCalls.length
+
+      const input = wrapper.find('input[type="search"]')
+      await input.setValue('two')
+      await input.trigger('keydown.enter')
+      await flushPromises()
+      expect(listCalls.length).toBe(before + 1)
+      expect(listCalls[listCalls.length - 1]).toContain('keyword=two')
+
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(listCalls.length).toBe(before + 1)
+      wrapper.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('renders the reset button only while a keyword or filter is active', async () => {
+    mockListPage(STATUS_ROWS, false)
+    const wrapper = mount(ProblemsApp)
+    await flushPromises()
+    const resetButton = () => wrapper.findAll('button').find((btn) => btn.text() === '重置')
+
+    expect(wrapper.find('button[type="submit"]').exists()).toBe(false)
+    expect(resetButton()).toBeUndefined()
+
+    await wrapper.findAll('select')[1].setValue('TRIED')
+    expect(resetButton()).toBeDefined()
+
+    await resetButton()!.trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('.problems__row').length).toBe(4)
+    expect(resetButton()).toBeUndefined()
+
+    await wrapper.find('input[type="search"]').setValue('two')
+    expect(resetButton()).toBeDefined()
+    wrapper.unmount()
   })
 
   // -----------------------------------------------------------------
@@ -682,6 +771,7 @@ describe('problems page', () => {
 
     const notes = wrapper.findAll('.filter-note').map((note) => note.text())
     expect(notes.some((text) => text.includes('公司题单模式下关键字被忽略'))).toBe(true)
+    wrapper.unmount()
   })
 
   it('clears the company filter on reset', async () => {
@@ -837,6 +927,7 @@ describe('problems page', () => {
 
     const notes = wrapper.findAll('.filter-note').map((note) => note.text())
     expect(notes.some((text) => text.includes('题单模式下关键字被忽略'))).toBe(true)
+    wrapper.unmount()
   })
 
   it('clears the favorite filter when switching platforms', async () => {

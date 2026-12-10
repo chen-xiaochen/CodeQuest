@@ -137,7 +137,7 @@ function roundedRating(): string {
 }
 
 .accounts__action:disabled {
-  opacity: 0.6;
+  opacity: 0.55;
   cursor: default;
 }
 
@@ -173,7 +173,7 @@ function roundedRating(): string {
 }
 
 .accounts__refresh:disabled {
-  opacity: 0.6;
+  opacity: 0.55;
   cursor: default;
 }
 </style>

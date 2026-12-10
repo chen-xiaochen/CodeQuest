@@ -1,10 +1,11 @@
 import { fileURLToPath } from 'node:url'
-import { defineConfig, type Plugin } from 'vite'
+import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 
 /**
  * 七个页面 + 一个落地页,各自独立 entry(不做 SPA 大包):
  * 构建产物 dist/<page>/index.html,由 ResourceHttpServer 按资源相对路径提供。
+ * dev 时 /<page>/ 由 Vite 自带的目录回退指向根级 <page>/index.html。
  */
 export const PAGES = [
   'problems',
@@ -33,27 +34,8 @@ function pageInput(): Record<string, string> {
   return input
 }
 
-/**
- * dev server 路由重写:开发时以 /<page>/ 访问页面,
- * 映射到源码路径 src/pages/<page>/index.html(与构建产物路径保持一致的体验)。
- */
-function devPageRoutes(): Plugin {
-  return {
-    name: 'cq-dev-page-routes',
-    configureServer(server) {
-      server.middlewares.use((req, _res, next) => {
-        const match = /^\/([\w-]+)\/?$/.exec(req.url ?? '')
-        if (match && (PAGES as readonly string[]).includes(match[1])) {
-          req.url = `/src/pages/${match[1]}/index.html`
-        }
-        next()
-      })
-    },
-  }
-}
-
 export default defineConfig({
-  plugins: [vue(), devPageRoutes()],
+  plugins: [vue()],
   // 相对基准:页面经 http://127.0.0.1:<port>/<page>/ 提供,产物内资源引用保持相对路径
   base: './',
   build: {

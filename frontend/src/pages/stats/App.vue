@@ -192,7 +192,7 @@ const trendHeight = (count: number): string => `${Math.round((count / trendMax.v
 </script>
 
 <template>
-  <AppShell title="统计" subtitle="本地提交历史的刷题统计、热力图与趋势。">
+  <AppShell title="统计">
     <!-- WP64:站内历史同步区(统计加载后常驻,空库态也可同步;自含 v-if 不入下方状态链) -->
     <section v-if="stats" class="remote-sync" aria-label="站内提交历史">
       <span class="remote-sync__count">
@@ -353,11 +353,6 @@ const trendHeight = (count: number): string => `${Math.round((count / trendMax.v
 }
 
 .remote-sync select {
-  padding: 3px 8px;
-  border: 1px solid var(--cq-border);
-  border-radius: 6px;
-  background: var(--cq-panel-raised);
-  color: var(--cq-fg);
   font-size: 12px;
 }
 
@@ -373,38 +368,8 @@ const trendHeight = (count: number): string => `${Math.round((count / trendMax.v
 }
 
 .remote-sync__btn:disabled {
-  opacity: 0.6;
+  opacity: 0.55;
   cursor: default;
-}
-
-.remote-sync__toast {
-  margin: 0 0 12px;
-  padding: 6px 12px;
-  border: 1px solid var(--cq-border);
-  border-radius: 8px;
-  background: var(--cq-panel);
-  font-size: 12px;
-  color: var(--cq-fg);
-}
-
-.remote-sync__toast--ok {
-  border-color: var(--cq-success);
-  color: var(--cq-success);
-}
-
-.remote-sync__toast--error {
-  border-color: var(--cq-danger);
-  color: var(--cq-danger);
-}
-
-.state__retry {
-  margin-left: 10px;
-  padding: 2px 10px;
-  border: 1px solid var(--cq-border);
-  border-radius: 6px;
-  background: var(--cq-panel-raised);
-  color: var(--cq-fg);
-  cursor: pointer;
 }
 
 .placeholder {
@@ -484,9 +449,10 @@ const trendHeight = (count: number): string => `${Math.round((count / trendMax.v
   font-variant-numeric: tabular-nums;
 }
 
-/* ---- 热力图色阶(亮色 = GitHub 绿阶;暗色经 [data-theme='dark'] 覆盖) ---- */
+/* ---- 热力图色阶(亮色 = GitHub 绿阶;暗色经 [data-theme='dark'] 覆盖) ----
+   两套都挂全局:亮色日格不在 .heat-palette 图例内,挂类上会取不到变量变全透明 */
 
-.heat-palette {
+:global(:root) {
   --cq-heat-0: #ebedf0;
   --cq-heat-1: #9be9a8;
   --cq-heat-2: #40c463;

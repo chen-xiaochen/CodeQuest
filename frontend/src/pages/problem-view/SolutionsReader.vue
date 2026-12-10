@@ -260,31 +260,6 @@ function openSolution(url: string): void {
 </template>
 
 <style scoped>
-.state__retry {
-  margin-left: 10px;
-  padding: 2px 10px;
-  border: 1px solid var(--cq-border);
-  border-radius: 6px;
-  background: var(--cq-panel-raised);
-  color: var(--cq-fg);
-  cursor: pointer;
-}
-
-.state__login {
-  margin-left: 10px;
-  padding: 2px 10px;
-  border: 1px solid var(--cq-danger);
-  border-radius: 6px;
-  background: var(--cq-panel-raised);
-  color: var(--cq-danger);
-  cursor: pointer;
-}
-
-.state__login:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-
 .solutions {
   margin-top: 16px;
   padding-top: 12px;
@@ -324,10 +299,6 @@ function openSolution(url: string): void {
 
 .solutions__order-select {
   padding: 1px 4px;
-  border: 1px solid var(--cq-border);
-  border-radius: 6px;
-  background: var(--cq-panel-raised);
-  color: var(--cq-fg);
   font-size: 12px;
   cursor: pointer;
 }
@@ -350,7 +321,7 @@ function openSolution(url: string): void {
 }
 
 .solutions__nav-btn:disabled {
-  opacity: 0.45;
+  opacity: 0.55;
   cursor: default;
 }
 

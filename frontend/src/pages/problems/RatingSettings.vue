@@ -183,11 +183,6 @@ function onRatingMaxInput(event: Event): void {
 
 .rating-range input {
   width: 72px;
-  padding: 4px 6px;
-  border: 1px solid var(--cq-border);
-  border-radius: 6px;
-  background: var(--cq-panel-raised);
-  color: var(--cq-fg);
   font-size: 12px;
 }
 

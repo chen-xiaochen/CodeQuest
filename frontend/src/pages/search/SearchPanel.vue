@@ -304,16 +304,6 @@ onMounted(async () => {
   min-width: 200px;
 }
 
-.filters select,
-.filters input {
-  padding: 4px 8px;
-  border: 1px solid var(--cq-border);
-  border-radius: 6px;
-  background: var(--cq-panel-raised);
-  color: var(--cq-fg);
-  font-size: 13px;
-}
-
 .filters__actions {
   display: flex;
   gap: 6px;
@@ -335,7 +325,7 @@ onMounted(async () => {
 }
 
 .filters__actions button:disabled {
-  opacity: 0.6;
+  opacity: 0.55;
   cursor: default;
 }
 
@@ -492,7 +482,7 @@ onMounted(async () => {
 }
 
 .results__id {
-  font-family: ui-monospace, 'JetBrains Mono', Consolas, monospace;
+  font-family: var(--cq-mono);
 }
 
 .platform-badge {
@@ -551,5 +541,4 @@ onMounted(async () => {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
 </style>

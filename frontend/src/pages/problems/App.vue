@@ -19,7 +19,7 @@ import SearchPanel from '../search/SearchPanel.vue'
 import ReviewPanel from './ReviewPanel.vue'
 import AccountMenu from './AccountMenu.vue'
 import DailyQuestionBanner from './DailyQuestionBanner.vue'
-import FilterBar, { isServerSort, type SortMode } from './FilterBar.vue'
+import FilterBar, { hasActiveFilters, isServerSort, type SortMode } from './FilterBar.vue'
 import ProblemList from './ProblemList.vue'
 import RatingSettings from './RatingSettings.vue'
 import {
@@ -510,6 +510,40 @@ function resetFilters(): void {
   reload()
 }
 
+const KEYWORD_DEBOUNCE_MS = 300
+let keywordTimer: ReturnType<typeof setTimeout> | undefined
+
+/** 关键字输入 300ms 防抖后 reload(请求参数不变)。 */
+function onKeywordInput(): void {
+  clearTimeout(keywordTimer)
+  keywordTimer = setTimeout(() => {
+    keywordTimer = undefined
+    reload()
+  }, KEYWORD_DEBOUNCE_MS)
+}
+
+/** 回车立即 reload,并取消未决的防抖。 */
+function onKeywordEnter(): void {
+  clearTimeout(keywordTimer)
+  keywordTimer = undefined
+  reload()
+}
+
+onUnmounted(() => clearTimeout(keywordTimer))
+
+/** 「重置」按钮仅在关键字或任一筛选非默认值时渲染。 */
+const showReset = computed(() =>
+  hasActiveFilters({
+    keyword: keyword.value,
+    statusFilter: statusFilter.value,
+    difficulty: difficulty.value,
+    favorite: favorite.value,
+    company: company.value,
+    selectedTags: selectedTags.value,
+    sortMode: sortMode.value,
+  }),
+)
+
 function openProblem(item: ProblemListItem): void {
   bridge.send(TOPIC_NAV_OPEN_PROBLEM, {
     platformId: platform.value,
@@ -560,7 +594,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <AppShell title="题库" subtitle="按平台浏览与筛选题目;浏览免登录,本地数据可在「本地搜索」跨平台检索。">
+  <AppShell title="题库">
     <!-- WP78:新用户引导条(cq-problems-onboarded 记忆,关闭不再显) -->
     <OnboardingStrip />
 
@@ -612,10 +646,9 @@ onUnmounted(() => {
 
     <!-- 平台题库子视图 -->
     <div v-show="subview === 'platform'" class="platform-view">
-      <!-- WP78 工具栏行:平台下拉(选项带登录徽标)+ 关键字搜索(grow)+ 账号弹层 -->
+      <!-- 工具栏行:平台下拉 + 关键字(输入 300ms 防抖搜索,回车立即)+ 按需「重置」+ 账号弹层 -->
       <form class="toolbar" @submit.prevent="reload">
         <label class="toolbar__field">
-          <span>平台</span>
           <select :value="platform" @change="onPlatformSelect">
             <option v-for="entry in visiblePlatforms" :key="entry.id" :value="entry.id">
               {{ entry.displayName }}{{ platformLoggedIn(entry.id) ? ' ✓' : '' }}
@@ -623,15 +656,15 @@ onUnmounted(() => {
           </select>
         </label>
         <label class="toolbar__field toolbar__field--grow">
-          <span>关键字</span>
           <input
             v-model="keyword"
             type="search"
             placeholder="按题号或标题搜索…"
+            @input="onKeywordInput"
+            @keydown.enter.prevent="onKeywordEnter"
           />
         </label>
-        <div class="toolbar__actions">
-          <button type="submit" :disabled="loading || !platform">搜索</button>
+        <div v-if="showReset" class="toolbar__actions">
           <button type="button" :disabled="loading" @click="resetFilters">重置</button>
         </div>
         <!-- WP78:账号区收纳为弹层(6 平台行+竞赛分徽标+刷新评分;桥逻辑不变) -->
@@ -755,12 +788,12 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-/* WP78 工具栏行(第一行):平台下拉 + 关键字(grow) + 搜索/重置 + 账号弹层(靠右) */
+/* 工具栏行(第一行):平台下拉 + 关键字(grow) + 按需「重置」小号文字按钮 + 账号弹层(靠右) */
 .toolbar {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
-  align-items: flex-end;
+  align-items: center;
   padding: 10px;
   margin-bottom: 8px;
   border: 1px solid var(--cq-border);
@@ -770,8 +803,7 @@ onUnmounted(() => {
 
 .toolbar__field {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
+  min-width: 0;
   font-size: 12px;
   color: var(--cq-muted);
 }
@@ -781,38 +813,23 @@ onUnmounted(() => {
   min-width: 180px;
 }
 
-.toolbar select,
-.toolbar input {
-  padding: 4px 8px;
-  border: 1px solid var(--cq-border);
-  border-radius: 6px;
-  background: var(--cq-panel-raised);
-  color: var(--cq-fg);
-  font-size: 13px;
-}
-
 .toolbar__actions {
   display: flex;
   gap: 6px;
 }
 
 .toolbar__actions button {
-  padding: 5px 14px;
-  border: 1px solid var(--cq-border);
-  border-radius: 6px;
-  background: var(--cq-panel-raised);
-  color: var(--cq-fg);
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--cq-muted);
+  font-size: 12px;
+  text-decoration: underline;
   cursor: pointer;
 }
 
-.toolbar__actions button[type='submit'] {
-  background: var(--cq-accent);
-  border-color: var(--cq-accent);
-  color: var(--cq-accent-fg);
-}
-
 .toolbar__actions button:disabled {
-  opacity: 0.6;
+  opacity: 0.55;
   cursor: default;
 }
 
@@ -821,55 +838,11 @@ onUnmounted(() => {
   margin-left: auto;
 }
 
-/* WP63:刷新评分 toast(成功/失败短暂提示,4s 自动消失) */
-.rating-toast {
-  margin: 0 0 10px;
-  padding: 6px 12px;
-  border: 1px solid var(--cq-border);
-  border-radius: 8px;
-  background: var(--cq-panel);
-  font-size: 12px;
-  color: var(--cq-fg);
-}
-
-.rating-toast--ok {
-  border-color: var(--cq-success);
-  color: var(--cq-success);
-}
-
-.rating-toast--error {
-  border-color: var(--cq-danger);
-  color: var(--cq-danger);
-}
-
 /* WP49:子视图切换 tabs */
 .subviews {
   display: flex;
   gap: 4px;
   margin-bottom: 10px;
-  border-bottom: 1px solid var(--cq-border);
-}
-
-.subviews__tab {
-  padding: 4px 14px;
-  border: 1px solid transparent;
-  border-bottom: none;
-  border-radius: 6px 6px 0 0;
-  background: transparent;
-  color: var(--cq-muted);
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.subviews__tab--on {
-  border-color: var(--cq-border);
-  background: var(--cq-panel-raised);
-  color: var(--cq-accent);
-  font-weight: 600;
-}
-
-.subviews__tab:not(.subviews__tab--on):hover {
-  color: var(--cq-fg);
 }
 
 /* WP64:复习 tab 今日到期徽标 */
@@ -881,22 +854,6 @@ onUnmounted(() => {
   color: var(--cq-accent);
   font-weight: 600;
   font-size: 11px;
-}
-
-/* 1.0.x:浏览链路登录入口(auth-expired 错误态) */
-.state__login {
-  margin-left: 10px;
-  padding: 2px 10px;
-  border: 1px solid var(--cq-danger);
-  border-radius: 6px;
-  background: var(--cq-panel-raised);
-  color: var(--cq-danger);
-  cursor: pointer;
-}
-
-.state__login:disabled {
-  opacity: 0.55;
-  cursor: default;
 }
 
 /* WP37/WP78:本地过滤范围说明(筛选激活时;三条合并为一条动态文案) */

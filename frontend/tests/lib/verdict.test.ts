@@ -47,8 +47,8 @@ describe('formatters', () => {
     expect(formatMemoryKb(null)).toBe('—')
   })
 
-  it('formats ISO timestamps as locale strings and falls back on garbage', () => {
-    expect(typeof formatTimestamp('2026-08-15T10:00:00Z')).toBe('string')
+  it('formats ISO timestamps as 月-日 时:分 and falls back on garbage', () => {
+    expect(formatTimestamp(new Date(2026, 7, 15, 10, 7).toISOString())).toBe('08-15 10:07')
     expect(formatTimestamp('not-a-date')).toBe('not-a-date')
   })
 })

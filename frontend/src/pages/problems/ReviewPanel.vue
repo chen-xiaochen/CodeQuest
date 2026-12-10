@@ -228,16 +228,6 @@ onMounted(() => {
   margin: 12px 0;
 }
 
-.state__retry {
-  margin-left: 10px;
-  padding: 2px 10px;
-  border: 1px solid var(--cq-border);
-  border-radius: 6px;
-  background: var(--cq-panel-raised);
-  color: var(--cq-fg);
-  cursor: pointer;
-}
-
 /* 三分组区块(过期组整体红色系:标题 + 行左边框) */
 .review-group {
   margin: 12px 0;
@@ -359,7 +349,7 @@ onMounted(() => {
 }
 
 .review-row__due {
-  font-family: ui-monospace, 'JetBrains Mono', Consolas, monospace;
+  font-family: var(--cq-mono);
   white-space: nowrap;
 }
 
@@ -410,12 +400,6 @@ onMounted(() => {
 .review-config__row input {
   flex: 1;
   min-width: 160px;
-  padding: 4px 8px;
-  border: 1px solid var(--cq-border);
-  border-radius: 6px;
-  background: var(--cq-panel-raised);
-  color: var(--cq-fg);
-  font-size: 13px;
 }
 
 .review-config__row button {
@@ -429,7 +413,7 @@ onMounted(() => {
 }
 
 .review-config__row button:disabled {
-  opacity: 0.6;
+  opacity: 0.55;
   cursor: default;
 }
 

@@ -52,9 +52,10 @@ export function formatMemoryKb(kb: number | null | undefined): string {
   return `${(kb / 1024).toFixed(1)} MB`
 }
 
-/** ISO 时间 → 本地化短时间串;解析失败回退原文。 */
+/** ISO 时间 → 本地「月-日 时:分」;解析失败回退原文。 */
 export function formatTimestamp(iso: string): string {
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return iso
-  return date.toLocaleString()
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
