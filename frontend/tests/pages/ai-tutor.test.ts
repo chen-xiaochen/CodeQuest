@@ -181,4 +181,60 @@ describe('ai-tutor page', () => {
     expect(localStorage.getItem('cq-ai-tutor-layers:leetcode:two-sum')).toBeNull()
     expect(localStorage.getItem('cq-ai-tutor-unlocked:leetcode:two-sum')).toBeNull()
   })
+
+  it('code review sends bridge request and renders four sections on result', async () => {
+    stubFetch(true)
+    const wrapper = mountTutor()
+    await flushPromises()
+
+    // 先生成 8 层(解锁刻度徽标需 layers 存在)
+    const generateBtn = wrapper.findAll('.tutor-btn').find((b) => b.text().includes('生成全部提示'))
+    await generateBtn!.trigger('click')
+    await flushPromises()
+
+    const reviewBtn = wrapper.findAll('.tutor-btn').find((b) => b.text().includes('诊断我的代码'))
+    expect(reviewBtn).toBeTruthy()
+    await reviewBtn!.trigger('click')
+    await flushPromises()
+
+    // 桥消息已发(Kotlin 侧现读代码,前端只传定位)
+    expect(sentMessages.find((m) => m.topic === 'ai:codeReview')).toMatchObject({
+      payload: { platform: 'leetcode', remoteId: 'two-sum' },
+    })
+
+    // 回推四块 → 渲染(details 收起,不计数)
+    const handler = (wrapper.vm.$ as unknown as { setupState: { handleCodeReviewResult: (p: unknown) => void } }).setupState
+      .handleCodeReviewResult
+    handler({
+      ok: true,
+      sections: [
+        { stage: 1, title: '代码解读', content: '**解读**' },
+        { stage: 2, title: '问题诊断', content: '无问题' },
+        { stage: 3, title: '修改建议', content: '无建议' },
+        { stage: 4, title: '优化方向', content: '已最优' },
+      ],
+    })
+    await flushPromises()
+    const reviewDetails = wrapper.findAll('.tutor-review .tutor-layer')
+    expect(reviewDetails.length).toBe(4)
+    expect(wrapper.text()).toContain('代码解读')
+    // 点开诊断块不计入 8 层解锁刻度
+    ;(reviewDetails[0].element as HTMLDetailsElement).open = true
+    await reviewDetails[0].trigger('toggle')
+    await flushPromises()
+    expect(wrapper.text()).toContain('已解锁 0/8 层')
+  })
+
+  it('code review shows guidance error when not started coding', async () => {
+    stubFetch(true)
+    const wrapper = mountTutor()
+    await flushPromises()
+
+    const handler = (wrapper.vm.$ as unknown as { setupState: { handleCodeReviewResult: (p: unknown) => void } }).setupState
+      .handleCodeReviewResult
+    handler({ ok: false, error: '尚未开刷该题或入口文件为空——先「一键开刷」写下代码再来诊断' })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('先「一键开刷」')
+  })
 })

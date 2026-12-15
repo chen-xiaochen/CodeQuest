@@ -30,6 +30,10 @@ import java.util.logging.Logger
  * - `ai:importTestCases`(2.3.0;payload `{platform, remoteId, cases:[{input,expected}]}`)
  *   → AI 生成的特殊测试用例自动导入当前题的挑战用例表(source=AI);无挑战回错误
  *   引导先开刷。结果回推 `ai:importTestCases-result` `{ok, count?, error?}`。
+ * - `ai:codeReview`(2.4.0;payload `{platform, remoteId}`)→ 现读该题挑战入口文件
+ *   (含编辑器未保存 buffer)→ AiTutorApi.codeReview → 四块诊断
+ *   (解读/诊断/建议/优化)回推 `ai:codeReview-result` `{ok, sections?, error?}`。
+ *   每次点击现读现分析,结果不缓存(代码随时变)。
  */
 object AiSettingsBridge {
     const val TOPIC_AI_OPEN_SETTINGS = "ai:openSettings"
@@ -42,6 +46,12 @@ object AiSettingsBridge {
 
     /** Kotlin → 页面:导入结果;payload `{"ok":bool,"count":n,"error":"..."}`。 */
     const val TOPIC_AI_IMPORT_TEST_CASES_RESULT = "ai:importTestCases-result"
+
+    /** 页面 → Kotlin:代码诊断;payload `{platform, remoteId}`。 */
+    const val TOPIC_AI_CODE_REVIEW = "ai:codeReview"
+
+    /** Kotlin → 页面:诊断结果;payload `{"ok":bool,"sections":[{stage,title,content}],"error":"..."}`。 */
+    const val TOPIC_AI_CODE_REVIEW_RESULT = "ai:codeReview-result"
 
     private val LOGGER = Logger.getLogger(AiSettingsBridge::class.java.name)
 
@@ -99,7 +109,53 @@ object AiSettingsBridge {
                 bridge.postMessage(TOPIC_AI_IMPORT_TEST_CASES_RESULT, result.toJson())
             }
         }
+        bridge.on(TOPIC_AI_CODE_REVIEW) { payload ->
+            val request = parseAiTutorOpenPayload(payload)
+            if (request == null) {
+                LOGGER.warning("dropping malformed $TOPIC_AI_CODE_REVIEW payload: $payload")
+                bridge.postMessage(TOPIC_AI_CODE_REVIEW_RESULT, AiCodeReviewBridgeResult(ok = false, error = "malformed request").toJson())
+                return@on
+            }
+            // 读文件(LLM 调用分钟级)走池线程,绝不占桥分发线程
+            ApplicationManager.getApplication().executeOnPooledThread {
+                val result =
+                    runBlocking {
+                        performCodeReview(
+                            readCode = { readChallengeCode(project, request) },
+                            review = { code -> aiTutorApi(project).codeReview(request.platform, request.remoteId, code) },
+                        )
+                    }
+                bridge.postMessage(TOPIC_AI_CODE_REVIEW_RESULT, result.toJson())
+            }
+        }
     }
+
+    /** AiTutorApi 装配(与 CodeQuestHttpServerService 同源设置/存储,chat 走真实客户端)。 */
+    private fun aiTutorApi(project: Project): com.codequest.infra.messaging.AiTutorApi =
+        com.codequest.infra.messaging.AiTutorApi(
+            settings = {
+                val state =
+                    com.codequest.infra.settings.CodeQuestSettings
+                        .getInstance(project)
+                        .state
+                com.codequest.infra.messaging.AiTutorConfig(
+                    baseUrl = state.aiBaseUrl,
+                    model = state.aiModel,
+                    language =
+                        com.codequest.core.workspace.WorkspaceLanguage
+                            .fromId(state.aiLanguage)
+                            ?.id ?: "java",
+                    apiKey =
+                        com.codequest.infra.settings.AiApiKeyStore
+                            .get(),
+                )
+            },
+            problems = { project.getService(DatabaseManager::class.java).problemStore },
+            chat = { config, system, user ->
+                com.codequest.infra.messaging
+                    .openAiCompatibleChat(config, system, user)
+            },
+        )
 }
 
 /** ai:tutor:open 的载荷(2.3.0)。 */
@@ -187,4 +243,102 @@ suspend fun performImportAiTestCases(
             ?: return AiImportTestCasesResult(ok = false, error = "尚未开刷该题——先「一键开刷」再重新生成即可自动导入")
     request.cases.forEach { saveTestCase(challenge.id, it.input, it.expected) }
     return AiImportTestCasesResult(ok = true, count = request.cases.size)
+}
+
+// ---------------------------------------------------------------------------
+// 2.4.0:代码诊断(桥链路)
+// ---------------------------------------------------------------------------
+
+/** ai:codeReview-result 的载荷(sections 四块;ok=false 时仅 error)。 */
+data class AiCodeReviewBridgeResult(
+    val ok: Boolean,
+    val sections: List<com.codequest.infra.messaging.AiCodeSectionDto> = emptyList(),
+    val error: String? = null,
+) {
+    fun toJson(): String =
+        kotlinx.serialization.json
+            .buildJsonObject {
+                put("ok", ok)
+                if (sections.isNotEmpty()) {
+                    put(
+                        "sections",
+                        kotlinx.serialization.json.Json.encodeToString(
+                            kotlinx.serialization.builtins.ListSerializer(
+                                com.codequest.infra.messaging.AiCodeSectionDto
+                                    .serializer(),
+                            ),
+                            sections,
+                        ),
+                    )
+                }
+                if (error != null) put("error", error)
+            }.toString()
+}
+
+/**
+ * 代码诊断逻辑核(2.4.0,纯函数式注入,单测零 IDE):readCode 现读用户代码
+ * (null = 无挑战/无文件 → 引导开刷)→ review 生成四块。review 抛
+ * [com.codequest.infra.messaging.AiTutorException] 时原样带回文案。
+ */
+suspend fun performCodeReview(
+    readCode: suspend () -> String?,
+    review: suspend (String) -> com.codequest.infra.messaging.AiCodeReviewResultDto,
+): AiCodeReviewBridgeResult =
+    try {
+        val code = readCode()
+        if (code.isNullOrBlank()) {
+            AiCodeReviewBridgeResult(ok = false, error = "尚未开刷该题或入口文件为空——先「一键开刷」写下代码再来诊断")
+        } else {
+            val result = review(code)
+            AiCodeReviewBridgeResult(ok = true, sections = result.sections)
+        }
+    } catch (error: com.codequest.infra.messaging.AiTutorException) {
+        AiCodeReviewBridgeResult(ok = false, error = error.message)
+    } catch (error: Exception) {
+        AiSettingsBridgeLog.warn("code review failed: $error")
+        AiCodeReviewBridgeResult(ok = false, error = error.message ?: "AI 诊断失败")
+    }
+
+/** 逻辑核用日志器(顶层 private 与 object 内 LOGGER 二选一,独立顶层避免私有可见性问题)。 */
+private object AiSettingsBridgeLog {
+    val logger = Logger.getLogger(AiSettingsBridge::class.java.name)
+
+    fun warn(message: String) = logger.warning(message)
+}
+
+/**
+ * 现读挑战入口文件最新文本(含编辑器未保存 buffer;定位链 = 题 → 挑战 → gate 快照,
+ * 读法照 ChallengeActionBridge.readEntryFile 同模式:saveDocument 后取 text)。
+ */
+private suspend fun readChallengeCode(
+    project: Project,
+    request: AiTutorOpenRequest,
+): String? {
+    val manager = project.getService(DatabaseManager::class.java)
+    val problem = manager.problemStore.findByRemoteId(PlatformId(request.platform), request.remoteId) ?: return null
+    val challenge = manager.challengeRepository.findByProblem(problem.id).firstOrNull() ?: return null
+    val gate = project.getService(com.codequest.ui.submission.ChallengeEditorGate::class.java)
+    val target = gate.targetForChallenge(challenge.id.value) ?: return null
+    val entry = gate.entryFilePath(target) ?: return null
+    val file: com.intellij.openapi.vfs.VirtualFile =
+        com.intellij.openapi.vfs.VfsUtil
+            .findFileByIoFile(entry.toFile(), true) ?: return null
+    var text = ""
+    ApplicationManager.getApplication().invokeAndWait {
+        val documentManager =
+            com.intellij.openapi.fileEditor.FileDocumentManager
+                .getInstance()
+        val document = documentManager.getDocument(file)
+        document?.let { documentManager.saveDocument(it) }
+        text =
+            document?.text
+                ?: ApplicationManager.getApplication().runReadAction(
+                    com.intellij.openapi.util
+                        .Computable {
+                            com.intellij.openapi.vfs.VfsUtil
+                                .loadText(file)
+                        },
+                )
+    }
+    return text.takeIf { it.isNotBlank() }
 }

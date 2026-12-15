@@ -91,6 +91,12 @@ export const TOPIC_AI_IMPORT_TEST_CASES = 'ai:importTestCases'
 /** 2.3.0:导入结果回推(Kotlin → 页面);payload {ok, count?, error?}。 */
 export const TOPIC_AI_IMPORT_TEST_CASES_RESULT = 'ai:importTestCases-result'
 
+/** 2.4.0:基于用户已写代码的诊断(页面 → Kotlin);payload {platform, remoteId}。 */
+export const TOPIC_AI_CODE_REVIEW = 'ai:codeReview'
+
+/** 2.4.0:诊断结果回推(Kotlin → 页面);payload {ok, sections?, error?}。 */
+export const TOPIC_AI_CODE_REVIEW_RESULT = 'ai:codeReview-result'
+
 declare global {
   interface Window {
     /** JBCefJSQuery 注入的 JS→Kotlin 发送函数。 */

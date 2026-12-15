@@ -94,6 +94,70 @@ class AiTutorApi(
         return ok(AiLayersResponseDto(layers, testCases))
     }
 
+    /**
+     * 代码诊断(2.4.0,桥链路调用——代码由 IDE 侧现读,不经 HTTP):基于用户已写代码
+     * 生成四块针对性提示(解读/诊断/建议/优化)。错误码语义同 [hints]。
+     */
+    suspend fun codeReview(
+        platform: String,
+        remoteId: String,
+        code: String,
+    ): AiCodeReviewResultDto =
+        reviewGuard(
+            guard = {
+                val current = settings()
+                if (!current.configured) {
+                    throw AiTutorException(CODE_NOT_CONFIGURED, "AI 伴学未配置:请在设置中填写 API 地址、模型与 API Key")
+                }
+                val problem = problems().findByRemoteId(PlatformId(platform), remoteId)
+                val detail = problem?.let { problems().findDetail(it.id) }
+                if (problem == null || detail == null) {
+                    throw AiTutorException(CODE_NOT_CACHED, "本地暂无该题题面缓存:先打开题面加载后再使用 AI 伴学")
+                }
+                AiCodeReviewInputs(problem.title, detail.contentMd, code, current)
+            },
+            block = { inputs ->
+                val answer = chat(inputs.config, CODE_REVIEW_SYSTEM_PROMPT, buildCodeReviewPrompt(inputs))
+                val sections = parseSections(answer)
+                if (sections.isEmpty()) {
+                    throw AiTutorException(CODE_PROVIDER_ERROR, "AI 应答缺少区块标记(===SECTION n===),无法切分")
+                }
+                AiCodeReviewResultDto(sections)
+            },
+        )
+
+    /** 诊断前置(未配置/未缓存检查,suspend——内部查库)与主体分两层;chat 异常统一映射。 */
+    private suspend fun <T> reviewGuard(
+        guard: suspend () -> T,
+        block: suspend (T) -> AiCodeReviewResultDto,
+    ): AiCodeReviewResultDto =
+        try {
+            block(guard())
+        } catch (error: Exception) {
+            LOGGER.warning("AI code review failed: $error")
+            throw error as? AiTutorException ?: AiTutorException(CODE_PROVIDER_ERROR, error.message ?: "AI 服务调用失败")
+        }
+
+    /** 代码诊断用户消息:题面(截断)+ 用户代码(截断)+ 四块任务指令。 */
+    private fun buildCodeReviewPrompt(inputs: AiCodeReviewInputs): String =
+        buildString {
+            appendLine("# 题目:${inputs.title}")
+            appendLine()
+            appendLine("题面原文:")
+            appendLine(inputs.content.take(MAX_CONTENT_CHARS))
+            appendLine()
+            appendLine("# 用户当前已写的代码(可能未完成,可能有 bug——这正是要诊断的):")
+            appendLine("```${inputs.config.language}")
+            appendLine(inputs.code.take(MAX_CODE_CHARS))
+            appendLine("```")
+            appendLine()
+            appendLine("# 本次任务:按下列 4 块依次输出,每块以单独一行「===SECTION 块号===」开头(1 到 4),不可跳块、不可合并块")
+            appendLine("- ===SECTION 1=== 代码解读:用户代码当前实现了什么、思路是什么(中性描述,不评判)")
+            appendLine("- ===SECTION 2=== 问题诊断:指出 bug、边界遗漏、复杂度问题、可读性问题;没有问题就明说,不要硬找")
+            appendLine("- ===SECTION 3=== 修改建议:针对诊断逐条给修改方向与关键代码片段(只给片段,不重写整个文件)")
+            appendLine("- ===SECTION 4=== 优化方向:更优算法/数据结构思路(若已有更优解,点出差距在哪)")
+        }
+
     /** 拼用户消息:题面(截断防超长)+ 全量分层任务指令。 */
     private fun buildUserPrompt(
         title: String,
@@ -147,6 +211,19 @@ class AiTutorApi(
                 .take(MAX_TEST_CASES)
         }.getOrDefault(emptyList())
 
+    /** 切分代码诊断应答:===SECTION n=== 标记(1..4);照 [parseLayers] 容错语义。 */
+    private fun parseSections(answer: String): List<AiCodeSectionDto> {
+        val marker = Regex("""^\s*===SECTION\s+(\d+)===\s*$""", RegexOption.MULTILINE)
+        val matches = marker.findAll(answer).toList()
+        return matches.mapIndexedNotNull { index, match ->
+            val stage = match.groupValues[1].toIntOrNull() ?: return@mapIndexedNotNull null
+            val title = AiCodeReviewStages.title(stage) ?: return@mapIndexedNotNull null
+            val next = matches.getOrNull(index + 1)
+            val body = answer.substring(match.range.last + 1, next?.range?.first ?: answer.length).trim()
+            if (body.isEmpty()) null else AiCodeSectionDto(stage, title, body)
+        }
+    }
+
     private fun ok(dto: Any): ProblemApiResponse = ProblemApiResponse(STATUS_OK, JSON.encodeDto(dto))
 
     private fun badRequest(message: String): ProblemApiResponse =
@@ -179,6 +256,9 @@ class AiTutorApi(
         /** 特殊用例上限(prompt 要求 5~10,解析侧再钳制防模型刷量)。 */
         const val MAX_TEST_CASES = 10
 
+        /** 用户代码截断上限(字符):诊断输入 20k 足覆盖刷题入口文件。 */
+        const val MAX_CODE_CHARS = 20_000
+
         /** `===TESTCASES===` 段标记(模型输出协议,切分依赖)。 */
         val TESTCASES_SECTION = Regex("""^\s*===TESTCASES===\s*$""", RegexOption.MULTILINE)
 
@@ -210,6 +290,43 @@ data class AiTutorConfig(
     val configured: Boolean
         get() = apiKey?.isNotBlank() == true && baseUrl.isNotBlank() && model.isNotBlank()
 }
+
+/** AI 伴学业务错误(2.4.0 codeReview 桥链路:错误码 + 用户可读文案,无 HTTP 语境)。 */
+class AiTutorException(
+    val code: String,
+    message: String,
+) : IllegalStateException(message)
+
+/** codeReview 的前置检查产物(prompt 组装输入)。 */
+private data class AiCodeReviewInputs(
+    val title: String,
+    val content: String,
+    val code: String,
+    val config: AiTutorConfig,
+)
+
+/** 代码诊断四块标题(2.4.0;模型只给块号,标题由后端常量下发)。 */
+internal object AiCodeReviewStages {
+    val TITLES =
+        listOf(
+            "代码解读",
+            "问题诊断",
+            "修改建议",
+            "优化方向",
+        )
+
+    /** 块标题;越界返回 null(该块丢弃)。 */
+    fun title(stage: Int): String? = TITLES.getOrNull(stage - 1)
+}
+
+/** 代码评审教练人设(2.4.0):诊断用户已写代码,给方向不代写完整文件。 */
+private const val CODE_REVIEW_SYSTEM_PROMPT =
+    """你是一位算法题代码评审教练,正在评审用户为当前题目写下的代码,回答遵守:
+- 使用简体中文(代码与专有名词保留原文);
+- 输出 Markdown(代码一律用围栏代码块);
+- 严格按任务要求的 4 块结构输出,每块以单独一行「===SECTION 块号===」开头;
+- 修改建议只给关键片段,不替用户重写整个文件;
+- 用户代码没有问题就明说,不要为了凑数硬找问题。"""
 
 /**
  * 分层提示阶段(2.3.0 扩到 8 层,单次全量生成后逐层展开当实力刻度);instruction
@@ -406,6 +523,24 @@ private data class AiTestCaseDto(
 @Serializable
 private data class AiTestCasesAnswerDto(
     val cases: List<AiTestCaseDto> = emptyList(),
+)
+
+// ---------------------------------------------------------------------------
+// 2.4.0:代码诊断(桥链路,非 HTTP DTO——encodeToString 手动序列化)
+// ---------------------------------------------------------------------------
+
+/** 代码诊断结果(四块;经 ai:codeReview-result 桥回推前端)。 */
+@Serializable
+data class AiCodeReviewResultDto(
+    val sections: List<AiCodeSectionDto>,
+)
+
+@Serializable
+data class AiCodeSectionDto(
+    val stage: Int,
+    val title: String,
+    /** 该块 markdown 内容(前端走 renderStatement 渲染)。 */
+    val content: String,
 )
 
 @Serializable

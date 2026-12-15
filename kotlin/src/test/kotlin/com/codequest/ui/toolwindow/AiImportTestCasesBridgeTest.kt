@@ -4,6 +4,9 @@ import com.codequest.core.model.Challenge
 import com.codequest.core.model.ChallengeId
 import com.codequest.core.model.Problem
 import com.codequest.core.model.ProblemId
+import com.codequest.infra.messaging.AiCodeReviewResultDto
+import com.codequest.infra.messaging.AiCodeSectionDto
+import com.codequest.infra.messaging.AiTutorException
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -94,5 +97,59 @@ class AiImportTestCasesBridgeTest {
                 )
             assertFalse(challengeMissing.ok)
             assertTrue(challengeMissing.error!!.contains("开刷"))
+        }
+
+    // ------------------------------------------------------------------
+    // 2.4.0:代码诊断逻辑核
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `code review passes read code to review and returns sections`() =
+        runBlocking {
+            val received = mutableListOf<String>()
+            val result =
+                performCodeReview(
+                    readCode = { "class Solution { }" },
+                    review = { code ->
+                        received.add(code)
+                        AiCodeReviewResultDto(
+                            listOf(
+                                AiCodeSectionDto(1, "代码解读", "解读"),
+                                AiCodeSectionDto(2, "问题诊断", "无问题"),
+                            ),
+                        )
+                    },
+                )
+
+            assertTrue(result.ok)
+            assertEquals(listOf("class Solution { }"), received)
+            assertEquals(2, result.sections.size)
+            assertNull(result.error)
+        }
+
+    @Test
+    fun `code review guides to start coding when no code`() =
+        runBlocking {
+            val result =
+                performCodeReview(
+                    readCode = { null },
+                    review = { AiCodeReviewResultDto(emptyList()) },
+                )
+
+            assertFalse(result.ok)
+            assertTrue(result.error!!.contains("开刷"))
+        }
+
+    @Test
+    fun `code review maps tutor exception message to error`() =
+        runBlocking {
+            val result =
+                performCodeReview(
+                    readCode = { "code" },
+                    review = { throw AiTutorException("ai-provider-error", "AI 服务调用失败") },
+                )
+
+            assertFalse(result.ok)
+            assertEquals("AI 服务调用失败", result.error)
         }
 }

@@ -14,6 +14,8 @@
 import { computed, onMounted, ref } from 'vue'
 import AppShell from '../../components/AppShell.vue'
 import {
+  TOPIC_AI_CODE_REVIEW,
+  TOPIC_AI_CODE_REVIEW_RESULT,
   TOPIC_AI_IMPORT_TEST_CASES,
   TOPIC_AI_IMPORT_TEST_CASES_RESULT,
   TOPIC_AI_OPEN_SETTINGS,
@@ -39,6 +41,17 @@ const error = ref('')
 /** 2.3.0:特殊用例自动导入状态(成功条数 / 失败引导文案;空串 = 无导入)。 */
 const importMsg = ref('')
 const importMsgIsError = ref(false)
+
+/** 2.4.0:代码诊断(独立轨道,不缓存——代码随时变,每次点击现读现分析)。 */
+interface CodeSection {
+  stage: number
+  title: string
+  content: string
+}
+
+const reviewSections = ref<CodeSection[]>([])
+const reviewPending = ref(false)
+const reviewError = ref('')
 
 function layersKey(): string {
   return `cq-ai-tutor-layers:${platform}:${remoteId}`
@@ -123,6 +136,27 @@ function handleImportResult(payload: unknown): void {
     : result.error || '特殊用例导入失败'
 }
 
+/** 2.4.0:发起代码诊断(Kotlin 现读入口文件含未保存 buffer)。 */
+function requestCodeReview(): void {
+  if (reviewPending.value || !hasProblem) return
+  reviewPending.value = true
+  reviewError.value = ''
+  cqBridge().send(TOPIC_AI_CODE_REVIEW, { platform, remoteId })
+}
+
+/** 诊断结果回推:ok 渲染四块,失败展示错误(未开刷引导)。 */
+function handleCodeReviewResult(payload: unknown): void {
+  const result = payload as { ok?: boolean; sections?: CodeSection[]; error?: string }
+  reviewPending.value = false
+  if (!result) return
+  if (result.ok && result.sections) {
+    reviewSections.value = result.sections
+  } else {
+    reviewSections.value = []
+    reviewError.value = result.error || 'AI 诊断失败'
+  }
+}
+
 /** 重新生成:清层与解锁进度(同一题重新花 token 生成,刻意为之)。 */
 function regenerate(): void {
   layers.value = EMPTY_LAYERS
@@ -161,6 +195,8 @@ onMounted(() => {
   loadConfig()
   // 特殊用例导入结果回推(桥单例分发,随页面卸载由桥生命周期清理)
   cqBridge().on(TOPIC_AI_IMPORT_TEST_CASES_RESULT, handleImportResult)
+  // 2.4.0:代码诊断结果回推
+  cqBridge().on(TOPIC_AI_CODE_REVIEW_RESULT, handleCodeReviewResult)
 })
 </script>
 
@@ -225,6 +261,23 @@ onMounted(() => {
         <!-- eslint-disable-next-line vue/no-v-html — AI 输出经 renderStatement 白名单清洗 -->
         <div class="tutor-layer__body" v-html="rendered(layer)"></div>
       </details>
+
+      <!-- 2.4.0:代码诊断(独立轨道;基于用户已写代码,不缓存) -->
+      <section class="tutor-review" aria-label="代码诊断">
+        <h2 class="tutor-review__title">🔍 代码诊断</h2>
+        <p class="tutor-state">基于你当前写的代码针对性分析：解读思路 → 找问题 → 给修改建议 → 指优化方向。代码随时变，每次点击都重新分析。</p>
+        <div class="tutor-actions">
+          <button type="button" class="tutor-btn" :disabled="reviewPending" @click="requestCodeReview">
+            {{ reviewPending ? 'AI 正在分析你的代码…' : '诊断我的代码' }}
+          </button>
+        </div>
+        <p v-if="reviewError" class="tutor-state tutor-state--error" role="alert">{{ reviewError }}</p>
+        <details v-for="section in reviewSections" :key="section.stage" class="tutor-layer">
+          <summary class="tutor-layer__title">{{ section.title }}</summary>
+          <!-- eslint-disable-next-line vue/no-v-html — AI 输出经 renderStatement 白名单清洗 -->
+          <div class="tutor-layer__body" v-html="rendered(section)"></div>
+        </details>
+      </section>
     </template>
   </AppShell>
 </template>
@@ -317,5 +370,19 @@ onMounted(() => {
 
 .tutor-layer__body :deep(p:first-child) {
   margin-top: 0;
+}
+
+/* 2.4.0:代码诊断独立轨道(与 8 层刻度互不影响,点开不计数) */
+.tutor-review {
+  margin-top: 14px;
+  padding: 8px 12px;
+  border: 1px dashed var(--cq-border);
+  border-radius: 8px;
+}
+
+.tutor-review__title {
+  margin: 0 0 6px;
+  font-size: 13px;
+  color: var(--cq-accent);
 }
 </style>

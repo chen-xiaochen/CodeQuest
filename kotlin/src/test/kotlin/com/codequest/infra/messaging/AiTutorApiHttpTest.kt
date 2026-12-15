@@ -265,6 +265,76 @@ class AiTutorApiHttpTest {
     }
 
     // ------------------------------------------------------------------
+    // codeReview(2.4.0,桥链路直调;四块切分与 prompt 组装)
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `codeReview splits four sections with backend titles and embeds code`() =
+        runBlocking {
+            configure()
+            problems.save(problem("two-sum"))
+            problems.saveDetail(detail("two-sum"))
+            chatAnswer =
+                "===SECTION 1===\n用户用哈希表存差值\n\n===SECTION 2===\n无问题\n\n===SECTION 3===\n无建议\n\n===SECTION 4===\n已是最优"
+
+            val result =
+                serverApi().codeReview("leetcode", "two-sum", "class Solution { }")
+
+            assertEquals(4, result.sections.size)
+            assertEquals("代码解读", result.sections[0].title)
+            assertEquals("优化方向", result.sections[3].title)
+            assertEquals("无问题", result.sections[1].content)
+            assertTrue(capturedUser.contains("class Solution { }")) // 用户代码进 prompt
+            assertTrue(capturedUser.contains("用户当前已写的代码"))
+            assertTrue(capturedUser.contains("===SECTION 1==="))
+            assertTrue(capturedSystem.contains("代码评审教练"))
+        }
+
+    @Test
+    fun `codeReview throws not-configured and not-cached as tutor exception`() =
+        runBlocking {
+            problems.save(problem("two-sum"))
+            problems.saveDetail(detail("two-sum"))
+
+            val unconfigured =
+                runCatching { serverApi().codeReview("leetcode", "two-sum", "code") }
+                    .exceptionOrNull() as? AiTutorException
+            assertEquals("ai-not-configured", unconfigured?.code)
+
+            configure()
+            val notCached =
+                runCatching { serverApi().codeReview("leetcode", "never-opened", "code") }
+                    .exceptionOrNull() as? AiTutorException
+            assertEquals("problem-not-cached", notCached?.code)
+        }
+
+    @Test
+    fun `codeReview throws provider error when sections unmarked`() =
+        runBlocking {
+            configure()
+            problems.save(problem("two-sum"))
+            problems.saveDetail(detail("two-sum"))
+            chatAnswer = "忘了打标记"
+
+            val error =
+                runCatching { serverApi().codeReview("leetcode", "two-sum", "code") }
+                    .exceptionOrNull() as? AiTutorException
+            assertEquals("ai-provider-error", error?.code)
+        }
+
+    /** 直接构造 AiTutorApi(绕过 HTTP,stub chat 同 setUp 装配)。 */
+    private fun serverApi(): AiTutorApi =
+        AiTutorApi(
+            settings = { testConfig },
+            problems = { problems },
+            chat = { _, system, user ->
+                capturedSystem = system
+                capturedUser = user
+                chatAnswer
+            },
+        )
+
+    // ------------------------------------------------------------------
     // 夹具
     // ------------------------------------------------------------------
 
