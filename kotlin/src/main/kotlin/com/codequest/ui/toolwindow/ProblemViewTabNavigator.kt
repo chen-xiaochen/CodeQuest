@@ -23,13 +23,15 @@ import com.intellij.openapi.wm.ToolWindowManager
 class ProblemViewTabNavigator(
     private val project: Project,
 ) {
-    /** tab 索引常量(与 [ProblemViewToolWindowFactory] 的三 tab 顺序一致)。 */
+    /** tab 索引常量(与 [ProblemViewToolWindowFactory] 的四 tab 顺序一致)。 */
+    @Suppress("MagicNumber") // 索引即数据,与工厂 addTab 顺序一一对应
     enum class Tab(
         val index: Int,
     ) {
         STATEMENT(0),
         TEST_CASES(1),
         SUBMISSIONS(2),
+        AI_TUTOR(3),
     }
 
     /** 工厂创建内容时注册的 tab 控制器(内容销毁置 null)。 */
@@ -53,6 +55,10 @@ class ProblemViewTabNavigator(
     @Volatile
     private var pendingSelect: Pair<Tab, String?>? = null
 
+    /** 2.3.0:题面页跳转 AI 伴学的待定向请求(`platform\tremoteId` 串,工厂消费)。 */
+    @Volatile
+    private var pendingAiTutor: String? = null
+
     /** 工厂创建内容时注册控制器(随内容销毁置 null)。 */
     fun attach(controller: Controller?) {
         this.controller = controller
@@ -68,6 +74,12 @@ class ProblemViewTabNavigator(
     fun consumePendingSelect(): Pair<Tab, String?>? =
         pendingSelect.also {
             pendingSelect = null
+        }
+
+    /** 工厂注册控制器后取走待生效的 AI 伴学定向(无则 null;2.3.0)。 */
+    fun consumePendingAiTutor(): String? =
+        pendingAiTutor.also {
+            pendingAiTutor = null
         }
 
     /** 开刷成功:更新测试用例/提交记录 tab 的 challengeId 联动(不切 tab;任意线程可调)。 */
@@ -109,6 +121,12 @@ class ProblemViewTabNavigator(
 
     /** 云端测试完成导航:激活右窗 + 选中测试用例 tab(结果展示页)。 */
     fun showTestCases() = showTab(Tab.TEST_CASES, null)
+
+    /**
+     * 题面页「AI 伴学」按钮导航(2.3.0):激活右窗 + 选中 AI 伴学 tab + 定向题目。
+     * problem 串 = `platform\tremoteId`(URL 编码由 tab 层 buildUrl 处理)。
+     */
+    fun showAiTutor(problem: String) = showTab(Tab.AI_TUTOR, problem)
 
     companion object {
         /** id 一律不动(见 WP51):改 id 会使既有用户窗口布局失效。 */

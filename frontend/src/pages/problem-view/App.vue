@@ -27,9 +27,8 @@
  */
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import AppShell from '../../components/AppShell.vue'
-import AiTutor from './AiTutor.vue'
 import SolutionsReader from './SolutionsReader.vue'
-import { TOPIC_AUTH_LOGIN, TOPIC_AUTH_LOGIN_RESULT, TOPIC_CHALLENGE_CREATE, TOPIC_CHALLENGE_CREATE_RESULT, TOPIC_SUBMISSION_UPDATED, TOPIC_WEBVIEW_ZOOM, cqBridge } from '../../bridge/cq-bridge'
+import { TOPIC_AUTH_LOGIN, TOPIC_AUTH_LOGIN_RESULT, TOPIC_AI_TUTOR_OPEN, TOPIC_CHALLENGE_CREATE, TOPIC_CHALLENGE_CREATE_RESULT, TOPIC_SUBMISSION_UPDATED, TOPIC_WEBVIEW_ZOOM, cqBridge } from '../../bridge/cq-bridge'
 import {
   describeError,
   ApiError,
@@ -312,6 +311,11 @@ function zoomReset(): void {
   cqBridge().send(TOPIC_WEBVIEW_ZOOM, { level: 0 })
 }
 
+/** 2.3.0:跳转右窗「AI 伴学」tab(独立板块,定向当前题)。 */
+function openAiTutor(): void {
+  cqBridge().send(TOPIC_AI_TUTOR_OPEN, { platform, remoteId })
+}
+
 const renderedHtml = computed(() => {
   if (!detail.value) return ''
   return renderStatement(detail.value.content, detail.value.contentFormat)
@@ -562,6 +566,15 @@ onUnmounted(() => {
               />
             </svg>
           </button>
+          <!-- 2.3.0:AI 伴学跳转(独立 tab 板块,经 ai:tutor:open 桥定向当前题) -->
+          <button
+            v-if="detail"
+            type="button"
+            class="statement-header__icon-btn"
+            title="AI 伴学：8 层提示逐层解锁"
+            aria-label="打开 AI 伴学"
+            @click="openAiTutor"
+          >✦</button>
           <span v-if="reviewError" class="statement-header__start-msg" role="alert">{{ reviewError }}</span>
           <span v-if="startMsg" class="statement-header__start-msg" role="alert">{{ startMsg }}</span>
           <a
@@ -590,9 +603,6 @@ onUnmounted(() => {
           <p class="hints__text">{{ decodeEntities(hint) }}</p>
         </details>
       </section>
-
-      <!-- 2.2.0:AI 伴学(层层递进提示;未配置展示引导,附属能力失败整块隐藏) -->
-      <AiTutor :platform="platform" :remote-id="remoteId" />
 
       <!-- WP26/WP31:题解区块与正文阅读器 -->
       <SolutionsReader

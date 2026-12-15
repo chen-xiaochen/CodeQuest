@@ -149,7 +149,9 @@ function firstLine(text: string): string {
 }
 
 function sourceLabel(source: TestCaseItem['source']): string {
-  return source === 'PLATFORM' ? '平台样例' : '手动'
+  if (source === 'PLATFORM') return '平台样例'
+  if (source === 'AI') return 'AI 特殊用例'
+  return '手动'
 }
 
 // ---------------------------------------------------------------------------

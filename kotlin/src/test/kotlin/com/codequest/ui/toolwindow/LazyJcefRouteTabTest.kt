@@ -39,6 +39,13 @@ class LazyJcefRouteTabTest {
     }
 
     @Test
+    fun `AI 伴学 tab 用自定义 queryKey problem(2-3-0)`() {
+        // problem 串 = `platform\tremoteId`,URL 编码后 tab 字符变 %09
+        val url = LazyJcefRouteTab.buildUrl("http://127.0.0.1:8080", "ai-tutor", "leetcode\ttwo-sum", "problem")
+        assertEquals("http://127.0.0.1:8080/ai-tutor/?problem=leetcode%09two-sum", url)
+    }
+
+    @Test
     fun `未创建时 show 需要加载`() {
         assertTrue(LazyJcefRouteTab.needsReload(created = false, current = "abc123", requested = "abc123"))
     }

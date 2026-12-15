@@ -18,7 +18,7 @@ import com.intellij.ui.dsl.builder.panel
 import java.util.logging.Logger
 
 /**
- * 题面工具窗口(WP11 壳;1.5.0 改顶部三 tab,样式对齐左窗 [CodeQuestToolWindowFactory]):
+ * 题面工具窗口(WP11 壳;1.5.0 改顶部三 tab → 2.3.0 加第四 tab,样式对齐左窗 [CodeQuestToolWindowFactory]):
  *
  * - 「题面」= JCEF `/problem-view/`(现有逻辑:ProblemViewNavigator pending URL 直达、
  *   登录桥、一键开刷桥、`nav:openUrl` 外链出口),随内容创建即建;
@@ -26,7 +26,9 @@ import java.util.logging.Logger
  *   云端测试结果经 `testrun:result` 推送本页展示);
  * - 「提交记录」= [LazyJcefRouteTab] 惰性 JCEF `/submissions/`(桥挂接
  *   [SubmissionCoordinator],提交落库后 `submission:updated` 推送刷新);
- * - 三 tab 的 challengeId 联动与定向导航经 [ProblemViewTabNavigator]。
+ * - 「AI 伴学」(2.3.0)= [LazyJcefRouteTab] 惰性 JCEF `/ai-tutor/`(queryKey=problem,
+ *   值 = `platform\tremoteId` 编码串;题面页「AI 伴学」按钮经 ProblemViewTabNavigator 定向);
+ * - 四 tab 的 challengeId 联动与定向导航经 [ProblemViewTabNavigator]。
  */
 class ProblemViewToolWindowFactory :
     ToolWindowFactory,
@@ -46,15 +48,18 @@ class ProblemViewToolWindowFactory :
         val statement = statementComponent(project)
         val testCases = testCasesTab(project)
         val submissions = submissionsTab(project)
+        val aiTutor = aiTutorTab(project)
 
         val tabs = JBTabbedPane()
         tabs.addTab(PluginBundle.message(KEY_STATEMENT_TITLE), AllIcons.Nodes.Template, statement)
         tabs.addTab(PluginBundle.message(KEY_TEST_CASES_TITLE), AllIcons.Nodes.Template, testCases.component)
         tabs.addTab(PluginBundle.message(KEY_SUBMISSIONS_TITLE), AllIcons.Nodes.Template, submissions.component)
+        tabs.addTab(PluginBundle.message(KEY_AI_TUTOR_TITLE), AllIcons.Nodes.Template, aiTutor.component)
         tabs.addChangeListener {
             when (tabs.selectedIndex) {
                 TEST_CASES_INDEX -> testCases.onTabSelected()
                 SUBMISSIONS_INDEX -> submissions.onTabSelected()
+                AI_TUTOR_INDEX -> aiTutor.onTabSelected()
             }
         }
 
@@ -75,6 +80,7 @@ class ProblemViewToolWindowFactory :
                     when (tab) {
                         ProblemViewTabNavigator.Tab.TEST_CASES -> testCases.show(challengeId)
                         ProblemViewTabNavigator.Tab.SUBMISSIONS -> submissions.show(challengeId)
+                        ProblemViewTabNavigator.Tab.AI_TUTOR -> aiTutor.show(challengeId)
                         ProblemViewTabNavigator.Tab.STATEMENT -> Unit
                     }
                 }
@@ -82,6 +88,8 @@ class ProblemViewToolWindowFactory :
         navigator.attach(controller)
         navigator.consumePendingChallengeId()?.let(controller::onChallengeChanged)
         navigator.consumePendingSelect()?.let { (tab, challengeId) -> controller.selectTab(tab, challengeId) }
+        // 2.3.0:题面页在工具窗内容创建前发出的 AI 伴学跳转,创建时首次定向
+        navigator.consumePendingAiTutor()?.let { controller.selectTab(ProblemViewTabNavigator.Tab.AI_TUTOR, it) }
 
         val root =
             panel {
@@ -184,6 +192,18 @@ class ProblemViewToolWindowFactory :
         )
     }
 
+    /** AI 伴学 tab(2.3.0):queryKey=problem,值 = `platform\tremoteId` 编码串;设置引导桥复用题面页注册处。 */
+    private fun aiTutorTab(project: Project): LazyJcefRouteTab =
+        LazyJcefRouteTab(
+            project = project,
+            disposableName = "codequest.problem-view.ai-tutor",
+            fallbackText = fallbackText(KEY_AI_TUTOR_TITLE, KEY_AI_TUTOR_DESCRIPTION),
+            route = ROUTE_AI_TUTOR,
+            // 页内「打开设置」引导经 ai:openSettings 桥,与题面页同 handler
+            configure = { _, bridge -> AiSettingsBridge.register(project, bridge) },
+            queryKey = "problem",
+        )
+
     private fun fallbackText(
         titleKey: String,
         descriptionKey: String,
@@ -207,12 +227,21 @@ class ProblemViewToolWindowFactory :
 
         const val KEY_SUBMISSIONS_DESCRIPTION = "toolwindow.panel.submissions.description"
 
+        /** 2.3.0:AI 伴学 tab 文案键。 */
+        const val KEY_AI_TUTOR_TITLE = "toolwindow.panel.aiTutor.title"
+
+        const val KEY_AI_TUTOR_DESCRIPTION = "toolwindow.panel.aiTutor.description"
+
         const val TEST_CASES_INDEX = 1
 
         const val SUBMISSIONS_INDEX = 2
 
+        const val AI_TUTOR_INDEX = 3
+
         const val ROUTE_TEST_CASES = "testcases"
 
         const val ROUTE_SUBMISSIONS = "submissions"
+
+        const val ROUTE_AI_TUTOR = "ai-tutor"
     }
 }

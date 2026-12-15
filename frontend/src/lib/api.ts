@@ -446,7 +446,7 @@ export interface TestCaseItem {
   id: string
   input: string
   expected: string
-  source: 'USER' | 'PLATFORM'
+  source: 'USER' | 'PLATFORM' | 'AI'
 }
 
 export interface TestCaseListResult {
@@ -866,7 +866,7 @@ export function updateReviewConfig(intervals: number[]): Promise<ReviewConfigRes
 }
 
 // ---------------------------------------------------------------------------
-// 2.2.0:AI 伴学(层层递进提示;一次请求只生成一层)
+// 2.2.0/2.3.0:AI 伴学(一次生成全部层级,逐层展开当实力刻度)
 // ---------------------------------------------------------------------------
 
 /** 配置快照(GET /api/ai/config;configured=false 时页面展示配置引导)。 */
@@ -883,27 +883,32 @@ export function fetchAiTutorConfig(): Promise<AiTutorConfig> {
   return getJson<AiTutorConfig>('/api/ai/config')
 }
 
-/** 已揭示层(作为后续请求 history 带回,供模型衔接且不剧透)。 */
-export interface AiHintHistoryItem {
-  stage: number
-  content: string
-}
-
-/** 单层提示(POST /api/ai/hints;title 为后端常量层标题,content 为 markdown)。 */
-export interface AiHintResult {
+/** 单层提示(stage 1..8;title 为后端常量层标题,content 为 markdown)。 */
+export interface AiLayer {
   stage: number
   title: string
   content: string
 }
 
-/** POST /api/ai/hints:生成第 stage 层(1..5)。 */
-export function requestAiHint(request: {
-  platform: string
-  remoteId: string
-  stage: number
-  history: AiHintHistoryItem[]
-}): Promise<AiHintResult> {
-  return sendJson<AiHintResult>('/api/ai/hints', 'POST', JSON.stringify(request))
+/** AI 生成的特殊测试用例(input = 程序 stdin 完整输入)。 */
+export interface AiTestCase {
+  input: string
+  expected: string
+}
+
+/** 全部层级(POST /api/ai/hints;一次生成,模型缺层如实少返回;特殊用例为附属可空)。 */
+export interface AiLayersResult {
+  layers: AiLayer[]
+  testCases?: AiTestCase[]
+}
+
+/** POST /api/ai/hints:单次生成全部层级(loading 可能 30~60s)。 */
+export function generateAiLayers(platform: string, remoteId: string): Promise<AiLayersResult> {
+  return sendJson<AiLayersResult>(
+    '/api/ai/hints',
+    'POST',
+    JSON.stringify({ platform, remoteId }),
+  )
 }
 
 // ---------------------------------------------------------------------------

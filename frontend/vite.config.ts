@@ -3,7 +3,7 @@ import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 
 /**
- * 七个页面 + 一个落地页,各自独立 entry(不做 SPA 大包):
+ * 八个页面 + 一个落地页,各自独立 entry(不做 SPA 大包):
  * 构建产物 dist/<page>/index.html,由 ResourceHttpServer 按资源相对路径提供。
  * dev 时 /<page>/ 由 Vite 自带的目录回退指向根级 <page>/index.html。
  */
@@ -15,6 +15,7 @@ export const PAGES = [
   'problem-view',
   'submissions',
   'testcases',
+  'ai-tutor',
 ] as const
 
 export type PageName = (typeof PAGES)[number]

@@ -1,41 +1,56 @@
 /**
- * 2.2.0:AI 伴学组件——未配置引导 / 逐层解锁 / localStorage 缓存续看 / 五层后重开。
+ * 2.3.0:AI 伴学独立页——未配置引导 / 全量生成 / 缓存续看 / 解锁计数 N/8 / 重新生成。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import AiTutor from '../../src/pages/problem-view/AiTutor.vue'
+import { resetGlobalBridgeHook } from '../../src/bridge/cq-bridge'
+import AiTutorApp from '../../src/pages/ai-tutor/App.vue'
 
 const CONFIGURED_BODY = { configured: true, model: 'deepseek-chat', language: 'java' }
 const UNCONFIGURED_BODY = { configured: false, language: 'java' }
 
-/** 按 URL 分发的 fetch stub;记录 /api/ai/hints 请求体供断言。 */
-const hintRequests: Array<Record<string, unknown>> = []
+/** 完整 8 层 + 特殊用例应答(stub 与后端协议对齐)。 */
+const LAYERS_BODY = {
+  layers: Array.from({ length: 8 }, (_, i) => ({ stage: i + 1, title: `层${i + 1}`, content: `**内容 ${i + 1}**` })),
+  testCases: [
+    { input: '[2,7]', expected: '[0,1]' },
+    { input: '[3,3]', expected: '[0,1]' },
+  ],
+}
+
+/** cqSend 桥发送 stub(断言导入桥消息)。 */
+let sentMessages: Array<{ topic: string; payload: Record<string, unknown> }> = []
 
 function stubFetch(configured: boolean): void {
-  hintRequests.length = 0
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+    vi.fn(async (input: string | URL | Request) => {
       const url = String(input)
       if (url.includes('/api/ai/config')) {
         return new Response(JSON.stringify(configured ? CONFIGURED_BODY : UNCONFIGURED_BODY), { status: 200 })
       }
       if (url.includes('/api/ai/hints')) {
-        const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>
-        hintRequests.push(body)
-        const stage = body.stage as number
-        return new Response(
-          JSON.stringify({ stage, title: `层${stage}`, content: `**内容 ${stage}**` }),
-          { status: 200 },
-        )
+        return new Response(JSON.stringify(LAYERS_BODY), { status: 200 })
       }
       return new Response(JSON.stringify({ error: 'http-error', message: 'HTTP 404' }), { status: 404 })
     }),
   )
 }
 
-function mountTutor(): ReturnType<typeof mount> {
-  return mount(AiTutor, { props: { platform: 'leetcode', remoteId: 'two-sum' } })
+/** URL 带 problem 参数挂载(`platform\tremoteId` 串;附桥发送 stub)。 */
+function mountTutor(problem = 'leetcode\ttwo-sum'): ReturnType<typeof mount> {
+  window.history.replaceState({}, '', `/ai-tutor/?problem=${encodeURIComponent(problem)}`)
+  sentMessages = []
+  // 信封协议:cqSend(JSON.stringify({topic, payload})),payload 为字符串化 JSON
+  vi.stubGlobal('cqSend', (message: string) => {
+    const envelope = JSON.parse(message) as { topic?: string; payload?: string | Record<string, unknown> }
+    if (envelope.topic) {
+      const payload =
+        typeof envelope.payload === 'string' ? (JSON.parse(envelope.payload) as Record<string, unknown>) : envelope.payload ?? {}
+      sentMessages.push({ topic: envelope.topic, payload })
+    }
+  })
+  return mount(AiTutorApp)
 }
 
 beforeEach(() => {
@@ -44,24 +59,22 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  resetGlobalBridgeHook()
   localStorage.clear()
 })
 
-describe('AiTutor', () => {
-  it('hides entirely when config probe fails', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => new Response('{"error":"api-not-configured"}', { status: 503 })),
-    )
-    const wrapper = mountTutor()
+describe('ai-tutor page', () => {
+  it('shows problem-less state when query param missing', async () => {
+    stubFetch(true)
+    window.history.replaceState({}, '', '/ai-tutor/')
+    const wrapper = mount(AiTutorApp)
     await flushPromises()
 
-    expect(wrapper.find('.ai-tutor').exists()).toBe(false)
+    expect(wrapper.text()).toContain('尚未选择题目')
   })
 
   it('shows setup guide when unconfigured, and refresh re-probes', async () => {
     let configured = false
-    hintRequests.length = 0
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: string | URL | Request) => {
@@ -75,82 +88,97 @@ describe('AiTutor', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('打开设置')
-    expect(wrapper.find('.ai-tutor__btn').exists()).toBe(true)
 
     configured = true
-    await wrapper.findAll('.ai-tutor__btn')[1].trigger('click')
+    await wrapper.findAll('.tutor-btn')[1].trigger('click')
     await flushPromises()
 
-    expect(wrapper.text()).toContain('给我一点提示')
+    expect(wrapper.text()).toContain('生成全部提示')
   })
 
-  it('unlocks layers one by one and sends prior layers as history', async () => {
+  it('generates all layers in one request, caches them, and auto-imports special test cases', async () => {
     stubFetch(true)
     const wrapper = mountTutor()
     await flushPromises()
 
-    expect(wrapper.text()).toContain('💡 给我一点提示')
-    expect(wrapper.find('.ai-tutor__layer').exists()).toBe(false)
+    expect(wrapper.text()).toContain('生成全部提示（8 层）')
+    expect(wrapper.find('.tutor-layer').exists()).toBe(false)
 
-    await wrapper.find('.ai-tutor__btn').trigger('click')
+    await wrapper.find('.tutor-btn').trigger('click')
     await flushPromises()
-    expect(wrapper.find('.ai-tutor__layer').text()).toContain('第 1 层')
-    expect(wrapper.text()).toContain('再深入一点')
 
-    await wrapper.find('.ai-tutor__btn').trigger('click')
+    expect(wrapper.findAll('.tutor-layer').length).toBe(8)
+    expect(wrapper.text()).toContain('已解锁 0/8 层') // 生成完默认全收起
+    const cached = JSON.parse(localStorage.getItem('cq-ai-tutor-layers:leetcode:two-sum') ?? '{}') as {
+      layers: unknown[]
+      testCases: unknown[]
+    }
+    expect(cached.layers).toHaveLength(8)
+    expect(cached.testCases).toHaveLength(2)
+
+    // 特殊用例自动导入:桥消息 + 回推成功提示
+    const importMsg = sentMessages.find((m) => m.topic === 'ai:importTestCases')
+    expect(importMsg).toMatchObject({ payload: { platform: 'leetcode', remoteId: 'two-sum' } })
+    expect((importMsg?.payload.cases as unknown[]).length).toBe(2)
+
+    const handler = (wrapper.vm.$ as unknown as { setupState: { handleImportResult: (p: unknown) => void } }).setupState
+      .handleImportResult
+    handler({ ok: true, count: 2 })
     await flushPromises()
-    expect(hintRequests.length).toBe(2)
-    expect(hintRequests[1]).toMatchObject({ stage: 2 })
-    expect((hintRequests[1].history as Array<{ stage: number }>)[0].stage).toBe(1)
-    expect(wrapper.findAll('.ai-tutor__layer').length).toBe(2)
+    expect(wrapper.text()).toContain('已导入 2 个特殊测试用例')
   })
 
-  it('restores unlocked layers from cache without spending tokens, and restart clears', async () => {
+  it('restores cached layers without spending tokens', async () => {
     localStorage.setItem(
-      'cq-ai-hints:leetcode:two-sum',
-      JSON.stringify([
-        { stage: 1, title: '题目类型与思路', content: '**方向**' },
-        { stage: 2, title: '知识点与伪代码', content: '**伪代码**' },
-      ]),
+      'cq-ai-tutor-layers:leetcode:two-sum',
+      JSON.stringify({ layers: LAYERS_BODY.layers, testCases: LAYERS_BODY.testCases }),
     )
+    localStorage.setItem('cq-ai-tutor-unlocked:leetcode:two-sum', JSON.stringify([1, 2]))
     stubFetch(true)
     const wrapper = mountTutor()
     await flushPromises()
 
-    expect(wrapper.findAll('.ai-tutor__layer').length).toBe(2)
-    expect(wrapper.text()).toContain('看看参考代码') // 第 3 层按钮
-    expect(hintRequests.length).toBe(0) // 缓存恢复零请求
+    expect(wrapper.findAll('.tutor-layer').length).toBe(8)
+    expect(wrapper.text()).toContain('已解锁 2/8 层') // 解锁进度随缓存恢复
+    expect(sentMessages.filter((m) => m.topic === 'ai:importTestCases')).toHaveLength(0) // 恢复不重导入
   })
 
-  it('shows restart once all five layers are unlocked, and restart clears cache', async () => {
+  it('counts unlocked layers on details toggle and persists', async () => {
+    stubFetch(true)
+    const wrapper = mountTutor()
+    await flushPromises()
+
+    await wrapper.find('.tutor-btn').trigger('click')
+    await flushPromises()
+
+    // 点开第 1 层 → 计入解锁徽标(jsdom 不自动翻 open,手动置属性再触发 toggle)
+    const first = wrapper.find('.tutor-layer')
+    ;(first.element as HTMLDetailsElement).open = true
+    await first.trigger('toggle')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('已解锁 1/8 层')
+    expect(localStorage.getItem('cq-ai-tutor-unlocked:leetcode:two-sum')).toContain('1')
+  })
+
+  it('regenerate clears layers cache and unlocked progress', async () => {
     localStorage.setItem(
-      'cq-ai-hints:leetcode:two-sum',
-      JSON.stringify([1, 2, 3, 4, 5].map((stage) => ({ stage, title: `层${stage}`, content: 'x' }))),
+      'cq-ai-tutor-layers:leetcode:two-sum',
+      JSON.stringify({ layers: LAYERS_BODY.layers, testCases: LAYERS_BODY.testCases }),
     )
+    localStorage.setItem('cq-ai-tutor-unlocked:leetcode:two-sum', JSON.stringify([1, 2, 3]))
     stubFetch(true)
     const wrapper = mountTutor()
     await flushPromises()
 
-    expect(wrapper.text()).toContain('重新开始')
-    expect(wrapper.text()).not.toContain('给我一点提示')
+    expect(wrapper.text()).toContain('已解锁 3/8 层')
 
-    await wrapper.find('.ai-tutor__btn--ghost').trigger('click')
-    await flushPromises()
-    expect(wrapper.findAll('.ai-tutor__layer').length).toBe(0)
-    expect(wrapper.text()).toContain('💡 给我一点提示')
-    expect(localStorage.getItem('cq-ai-hints:leetcode:two-sum')).toBeNull()
-  })
-
-  it('isolates cache per problem when switching remoteId', async () => {
-    localStorage.setItem('cq-ai-hints:leetcode:two-sum', JSON.stringify([{ stage: 1, title: 'T', content: 'x' }]))
-    stubFetch(true)
-    const wrapper = mountTutor()
+    await wrapper.find('.tutor-btn--ghost').trigger('click')
     await flushPromises()
 
-    await wrapper.setProps({ remoteId: 'three-sum' })
-    await flushPromises()
-
-    expect(wrapper.findAll('.ai-tutor__layer').length).toBe(0)
-    expect(wrapper.text()).toContain('💡 给我一点提示')
+    expect(wrapper.find('.tutor-layer').exists()).toBe(false)
+    expect(wrapper.text()).toContain('生成全部提示（8 层）')
+    expect(localStorage.getItem('cq-ai-tutor-layers:leetcode:two-sum')).toBeNull()
+    expect(localStorage.getItem('cq-ai-tutor-unlocked:leetcode:two-sum')).toBeNull()
   })
 })

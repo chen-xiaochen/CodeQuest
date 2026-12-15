@@ -14,14 +14,14 @@ import java.time.Duration
 import java.util.logging.Logger
 
 /**
- * AI 伴学端点(2.2.0):题面页「层层递进提示」——一次请求只生成一层
- * (类型思路 → 知识点伪代码 → 参考实现 → 可优化点 → 优化代码),前端点击驱动。
+ * AI 伴学端点(2.2.0;2.3.0 改单次全量):**一次请求生成全部 8 层提示**
+ * (类型套路 → 思考方向 → 知识点 → 伪代码 → 参考实现 → 可优化点 → 优化代码 →
+ * 举一反三),前端逐层展开当实力刻度(点开层数越少 = 独立解出能力越强)。
  *
  * - `GET /api/ai/config`:入口态探测(configured/model/language;**不回 apiKey**)
- * - `POST /api/ai/hints`:body `{platform, remoteId, stage, history:[{stage,content}]}`;
- *   题面取**本地缓存**([ProblemStore.findDetail],不在线拉平台——缓存 miss 是用户
- *   还没打开过题面,如实 404 引导先加载);history 为前端已揭示层,供模型衔接
- *   且不剧透后面的内容。
+ * - `POST /api/ai/hints`:body `{platform, remoteId}`;题面取**本地缓存**
+ *   ([ProblemStore.findDetail],缓存 miss 如实 404 引导先加载题面);模型按
+ *   `===LAYER n===` 标记输出全部层,后端 [parseLayers] 切分,标题用后端常量表。
  *
  * 形态照 [ReviewApi]:无状态,配置/存储/chat 均构造注入按请求解析(切库/改设置
  * 即时生效);LLM 调用注入为挂起 lambda,单测零网络。
@@ -46,7 +46,7 @@ class AiTutorApi(
         )
     }
 
-    /** `POST /api/ai/hints`:生成第 stage 层提示(1..5)。 */
+    /** `POST /api/ai/hints`:单次生成全部层级。 */
     suspend fun hints(body: String): ProblemApiResponse {
         val request =
             try {
@@ -54,7 +54,6 @@ class AiTutorApi(
             } catch (error: SerializationException) {
                 return badRequest("malformed request body")
             }
-        val title = AiTutorStages.title(request.stage) ?: return badRequest("stage must be in 1..${AiTutorStages.TITLES.size}")
         val current = settings()
         if (!current.configured) {
             return errorResponse(
@@ -70,12 +69,12 @@ class AiTutorApi(
                 AiErrorResponseDto(CODE_NOT_CACHED, "本地暂无该题题面缓存:先打开题面加载后再使用 AI 伴学"),
             )
         }
-        val content =
+        val answer =
             try {
                 chat(
                     current,
                     SYSTEM_PROMPT,
-                    buildUserPrompt(problem.title, detail.contentMd, detail.contentFormat.name, request, current.language),
+                    buildUserPrompt(problem.title, detail.contentMd, detail.contentFormat.name, current.language),
                 )
             } catch (error: Exception) {
                 LOGGER.warning("AI chat failed: $error")
@@ -84,15 +83,22 @@ class AiTutorApi(
                     AiErrorResponseDto(CODE_PROVIDER_ERROR, error.message ?: "AI 服务调用失败"),
                 )
             }
-        return ok(AiHintResponseDto(stage = request.stage, title = title, content = content.trim()))
+        val layers = parseLayers(answer)
+        if (layers.isEmpty()) {
+            return errorResponse(
+                STATUS_INTERNAL_ERROR,
+                AiErrorResponseDto(CODE_PROVIDER_ERROR, "AI 应答缺少层级标记(===LAYER n===),无法切分"),
+            )
+        }
+        val testCases = parseTestCases(answer)
+        return ok(AiLayersResponseDto(layers, testCases))
     }
 
-    /** 拼用户消息:题面(截断防超长)+ 已揭示层(history)+ 本次任务指令。 */
+    /** 拼用户消息:题面(截断防超长)+ 全量分层任务指令。 */
     private fun buildUserPrompt(
         title: String,
         content: String,
         contentFormat: String,
-        request: AiHintsRequestDto,
         language: String,
     ): String =
         buildString {
@@ -100,19 +106,46 @@ class AiTutorApi(
             appendLine()
             appendLine("题面原文(格式:$contentFormat):")
             appendLine(content.take(MAX_CONTENT_CHARS))
-            if (request.history.isNotEmpty()) {
-                appendLine()
-                appendLine("# 之前已给出的提示")
-                request.history.sortedBy { it.stage }.forEach { item ->
-                    appendLine()
-                    appendLine("## 第 ${item.stage} 层:${AiTutorStages.title(item.stage) ?: "提示"}")
-                    appendLine(item.content)
-                }
+            appendLine()
+            appendLine("# 本次任务:按下列 8 层逐层给出辅导内容,每层以单独一行「===LAYER 层号===」开头(如 ===LAYER 1===),层号 1 到 8 依次输出,不可跳层、不可合并层")
+            AiTutorStages.TITLES.forEachIndexed { index, stageTitle ->
+                appendLine("- ===LAYER ${index + 1}=== $stageTitle:${checkNotNull(AiTutorStages.instruction(index + 1, language))}")
             }
             appendLine()
-            appendLine("# 本次任务:给出第 ${request.stage} 层「$title」")
-            appendLine(checkNotNull(AiTutorStages.instruction(request.stage, language)))
+            appendLine("# 最后:以单独一行「===TESTCASES===」开头,给出 5~10 个特殊测试用例")
+            appendLine("(覆盖云端样例未覆盖的边界:极值/空输入/重复/溢出陷阱等)")
+            appendLine("用一个 ```json 围栏块输出,格式 {\"cases\":[{\"input\":\"输入串\",\"expected\":\"期望输出串\"}]}")
+            appendLine("input 为程序 stdin 喂入的完整输入,expected 为完整期望输出")
         }
+
+    /** 切分模型应答:按 `===LAYER n===` 标记提取各层;无标记/编号越界该层丢弃。 */
+    private fun parseLayers(answer: String): List<AiLayerDto> {
+        val marker =
+            Regex("""^\s*===LAYER\s+(\d+)===\s*$""", RegexOption.MULTILINE)
+        val matches = marker.findAll(answer).toList()
+        return matches.mapIndexedNotNull { index, match ->
+            val stage = match.groupValues[1].toIntOrNull() ?: return@mapIndexedNotNull null
+            val title = AiTutorStages.title(stage) ?: return@mapIndexedNotNull null
+            val next = matches.getOrNull(index + 1)
+            // 末层截到 TESTCASES 段(有)或文末,防把用例 JSON 混进第 8 层
+            val end = next?.range?.first ?: (TESTCASES_SECTION.find(answer)?.range?.first ?: answer.length)
+            val body = answer.substring(match.range.last + 1, end).trim()
+            if (body.isEmpty()) null else AiLayerDto(stage, title, body)
+        }
+    }
+
+    /** 提取特殊测试用例(===TESTCASES=== 后的首个 ```json 块);附属能力,解析失败回空表。 */
+    private fun parseTestCases(answer: String): List<AiTestCaseDto> =
+        runCatching {
+            val section = TESTCASES_SECTION.findAll(answer).firstOrNull() ?: return emptyList()
+            val after = answer.substring(section.range.last + 1)
+            val json = JSON_BLOCK.find(after)?.groupValues?.get(1) ?: return emptyList()
+            JSON
+                .decodeFromString<AiTestCasesAnswerDto>(json)
+                .cases
+                .filter { it.input.isNotBlank() }
+                .take(MAX_TEST_CASES)
+        }.getOrDefault(emptyList())
 
     private fun ok(dto: Any): ProblemApiResponse = ProblemApiResponse(STATUS_OK, JSON.encodeDto(dto))
 
@@ -127,7 +160,7 @@ class AiTutorApi(
     private fun Json.encodeDto(dto: Any): String =
         when (dto) {
             is AiConfigResponseDto -> encodeToString(AiConfigResponseDto.serializer(), dto)
-            is AiHintResponseDto -> encodeToString(AiHintResponseDto.serializer(), dto)
+            is AiLayersResponseDto -> encodeToString(AiLayersResponseDto.serializer(), dto)
             is AiErrorResponseDto -> encodeToString(AiErrorResponseDto.serializer(), dto)
             else -> throw IllegalArgumentException("unsupported dto: $dto")
         }
@@ -142,6 +175,15 @@ class AiTutorApi(
 
         /** 题面截断上限(字符):LC 中长题面 HTML 形态 ~1 万字符,30k 足以覆盖并留裕量。 */
         const val MAX_CONTENT_CHARS = 30_000
+
+        /** 特殊用例上限(prompt 要求 5~10,解析侧再钳制防模型刷量)。 */
+        const val MAX_TEST_CASES = 10
+
+        /** `===TESTCASES===` 段标记(模型输出协议,切分依赖)。 */
+        val TESTCASES_SECTION = Regex("""^\s*===TESTCASES===\s*$""", RegexOption.MULTILINE)
+
+        /** TESTCASES 段内首个 ```json 围栏块。 */
+        val JSON_BLOCK = Regex("""```json\s*(.*?)```""", RegexOption.DOT_MATCHES_ALL)
 
         const val STATUS_OK = 200
         const val STATUS_BAD_REQUEST = 400
@@ -170,33 +212,38 @@ data class AiTutorConfig(
 }
 
 /**
- * 分层提示阶段(2.2.0):5 层层层递进,一次只给一层;instruction 内 `{language}`
- * 占位符由调用方替换为设置的语言。
+ * 分层提示阶段(2.3.0 扩到 8 层,单次全量生成后逐层展开当实力刻度);instruction
+ * 内 `{language}` 占位符由调用方替换为设置的语言。
  */
 internal object AiTutorStages {
     val TITLES =
         listOf(
-            "题目类型与思路",
-            "知识点与伪代码",
+            "题目类型与套路",
+            "思考方向",
+            "关键知识点",
+            "语言无关伪代码",
             "参考实现",
             "可优化点",
             "优化后的代码",
+            "举一反三",
         )
 
     private val INSTRUCTIONS =
         listOf(
             "只回答两件事:①这题属于什么类型/套路(如「滑动窗口」「区间 DP」,点明即可);" +
-                "②大致的思考方向(一两句话,指出该往哪个方向想)。" +
-                "严禁给出任何伪代码、具体步骤、数据结构细节或代码——用户要的是「点一下」,不是答案。",
-            "回答两件事:①这题需要的关键知识点(涉及的数据结构、核心不变量/单调性、目标复杂度);" +
-                "②语言无关的伪代码(只描述流程,不绑定任何具体语言)。",
+                "②一句话概括这类题的通用解法骨架。严禁给出伪代码、具体步骤或代码。",
+            "给 2~3 句思考方向,指出该往哪个方向想、第一步该干什么。严禁伪代码与数据结构实现细节。",
+            "列出本题需要的关键知识点:涉及的数据结构、核心不变量/单调性、目标时间复杂度。",
+            "给出语言无关的伪代码,只描述流程,不绑定任何具体语言。",
             "给出一份完整、可直接通过在线判题的参考实现代码(用 {language} 语言)," +
                 "代码后附 2~4 条关键点说明(为什么这样写)。",
-            "针对第 3 层的参考实现,逐条列出可优化点:时间/空间复杂度、边界条件、可读性与健壮性;只列点,不改代码。",
+            "针对第 5 层的参考实现,逐条列出可优化点:时间/空间复杂度、边界条件、可读性与健壮性;只列点,不改代码。",
             "给出优化后的完整代码(用 {language} 语言),并在代码后逐条说明每处优化带来的收益。",
+            "举一反三:①本题考察套路的一句话总结;②2~3 道同类套路题(平台内可指出题号);" +
+                "③本题常见的变式与对应思路调整。",
         )
 
-    /** 层标题;stage 越界返回 null(调用方按 400 拒)。 */
+    /** 层标题;stage 越界返回 null。 */
     fun title(stage: Int): String? = TITLES.getOrNull(stage - 1)
 
     /** 本层任务指令;stage 越界返回 null。 */
@@ -206,13 +253,14 @@ internal object AiTutorStages {
     ): String? = INSTRUCTIONS.getOrNull(stage - 1)?.replace("{language}", language)
 }
 
-/** 教练人设:中文、markdown、严格按层不剧透。 */
+/** 教练人设:中文、markdown、按层输出不剧透。 */
 private const val SYSTEM_PROMPT =
     """你是一位算法题教练,正在辅导用户解题,回答遵守:
 - 使用简体中文(代码与专有名词保留原文);
 - 输出 Markdown(代码一律用围栏代码块);
-- 严格按「本次任务」的要求控制内容层次:前几层绝不说破后面层次的内容;
-- 不复述题面,直接给本层内容。"""
+- 严格按任务要求的 8 层结构输出,每层以单独一行「===LAYER 层号===」开头;
+- 前几层(类型/方向/知识点)绝不说破后面层次的具体解法与代码;
+- 不复述题面,直接给内容。"""
 
 // ---------------------------------------------------------------------------
 // OpenAI 兼容客户端(单一实现,不抽象 provider 层;阻塞调用跑在 HTTP 服务线程池)
@@ -320,16 +368,6 @@ private data class ChatChoiceDto(
 private data class AiHintsRequestDto(
     val platform: String,
     val remoteId: String,
-    /** 1..5;越界 400。 */
-    val stage: Int,
-    /** 前端已揭示层(升序或乱序均可,拼 prompt 时排序);空 = 第 1 层。 */
-    val history: List<AiHintHistoryDto> = emptyList(),
-)
-
-@Serializable
-private data class AiHintHistoryDto(
-    val stage: Int,
-    val content: String,
 )
 
 @Serializable
@@ -342,11 +380,32 @@ private data class AiConfigResponseDto(
 )
 
 @Serializable
-private data class AiHintResponseDto(
+private data class AiLayersResponseDto(
+    val layers: List<AiLayerDto>,
+    /** 2.3.0:特殊测试用例(===TESTCASES=== 段解析;附属能力,缺段为空表)。 */
+    val testCases: List<AiTestCaseDto> = emptyList(),
+)
+
+@Serializable
+private data class AiLayerDto(
     val stage: Int,
     val title: String,
-    /** 模型应答(markdown 纯文本,前端走 renderStatement 渲染)。 */
+    /** 该层 markdown 内容(前端走 renderStatement 渲染)。 */
     val content: String,
+)
+
+@Serializable
+private data class AiTestCaseDto(
+    /** 程序 stdin 完整输入。 */
+    val input: String,
+    /** 完整期望输出。 */
+    val expected: String,
+)
+
+/** 模型 TESTCASES 段应答形态(只取 cases)。 */
+@Serializable
+private data class AiTestCasesAnswerDto(
+    val cases: List<AiTestCaseDto> = emptyList(),
 )
 
 @Serializable

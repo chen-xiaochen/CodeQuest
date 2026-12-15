@@ -82,6 +82,15 @@ export const TOPIC_CHALLENGE_BUSY = 'challenge:busy'
 /** 2.2.0:AI 伴学未配置引导打开设置页(页面 → Kotlin);无 payload。 */
 export const TOPIC_AI_OPEN_SETTINGS = 'ai:openSettings'
 
+/** 2.3.0:题面页跳转 AI 伴学 tab(页面 → Kotlin);payload {platform, remoteId}。 */
+export const TOPIC_AI_TUTOR_OPEN = 'ai:tutor:open'
+
+/** 2.3.0:AI 特殊用例导入挑战测试用例表(页面 → Kotlin);payload {platform, remoteId, cases}。 */
+export const TOPIC_AI_IMPORT_TEST_CASES = 'ai:importTestCases'
+
+/** 2.3.0:导入结果回推(Kotlin → 页面);payload {ok, count?, error?}。 */
+export const TOPIC_AI_IMPORT_TEST_CASES_RESULT = 'ai:importTestCases-result'
+
 declare global {
   interface Window {
     /** JBCefJSQuery 注入的 JS→Kotlin 发送函数。 */

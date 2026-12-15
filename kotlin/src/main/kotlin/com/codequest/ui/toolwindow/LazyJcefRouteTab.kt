@@ -14,9 +14,9 @@ import javax.swing.JComponent
 import javax.swing.JPanel
 
 /**
- * 惰性 JCEF 路由 tab(1.5.0):`<base>/<route>/` 页面的通用壳,测试用例/提交记录
- * 两 tab 共用(原 ChallengeSubmissionsTab 泛化;WP80 起主工具窗三面板复用——
- * challengeId 为空参时 URL 不追加 query)。
+ * 惰性 JCEF 路由 tab(1.5.0):`<base>/<route>/` 页面的通用壳,测试用例/提交记录/
+ * AI 伴学(2.3.0)tab 共用(原 ChallengeSubmissionsTab 泛化;WP80 起主工具窗三面板
+ * 复用——challengeId 为空参时 URL 不追加 query)。
  *
  * - **惰性创建**:tab 组件先为空容器,首次切换到本 tab([onTabSelected])才创建
  *   JCEF 浏览器,避免从不查看的用户白付浏览器实例;
@@ -24,6 +24,8 @@ import javax.swing.JPanel
  *   未创建只记录(首次切换时作为初始 URL);
  * - **定向显示**:[show] 创建未建的 tab;已建且 challengeId 未变(含传 null)时只选中
  *   不重载,页面数据经桥推送到达(结果页免整页重载),challengeId 变化才重载。
+ * - **queryKey**(2.3.0):URL query 参数名,默认 challengeId;AI 伴学 tab 用 problem
+ *   (值 = `platform\tremoteId` 编码串),其余零改动复用。
  */
 class LazyJcefRouteTab(
     private val project: Project,
@@ -33,6 +35,8 @@ class LazyJcefRouteTab(
     private val configure: ((JBCefBrowser, CQBridge) -> Unit)? = null,
     /** 内容销毁时回调(随 JCEF disposable 注销,供调用方解挂桥引用)。 */
     private val onDisposed: ((CQBridge) -> Unit)? = null,
+    /** URL query 参数名(2.3.0;AI 伴学 tab 传 problem)。 */
+    private val queryKey: String = "challengeId",
 ) {
     private val logger = Logger.getLogger(LazyJcefRouteTab::class.java.name)
 
@@ -108,20 +112,21 @@ class LazyJcefRouteTab(
         }
     }
 
-    /** `<base>/<route>/` + 可选 challengeId 过滤参数;服务未就绪时为 null。 */
+    /** `<base>/<route>/` + 可选 query;服务未就绪时为 null。 */
     private fun pageUrl(): String? =
-        project.getService(CodeQuestHttpServerService::class.java).baseUrl?.let { buildUrl(it, route, challengeId) }
+        project.getService(CodeQuestHttpServerService::class.java).baseUrl?.let { buildUrl(it, route, challengeId, queryKey) }
 
     companion object {
-        /** WP80:提取为纯函数供单测锁定——challengeId 空参不追加 query。 */
+        /** WP80:提取为纯函数供单测锁定——query 空参不追加;2.3.0 queryKey 参数化。 */
         internal fun buildUrl(
             base: String,
             route: String,
             challengeId: String?,
+            queryKey: String = "challengeId",
         ): String =
             buildString {
                 append(base).append('/').append(route).append('/')
-                challengeId?.let { append("?challengeId=").append(encode(it)) }
+                challengeId?.let { append('?').append(queryKey).append('=').append(encode(it)) }
             }
 
         private fun encode(value: String): String = URLEncoder.encode(value, StandardCharsets.UTF_8)

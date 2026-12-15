@@ -10,6 +10,9 @@ enum class TestCaseSource {
 
     /** 从平台题面样例导入。 */
     PLATFORM,
+
+    /** AI 伴学生成的特殊用例(2.3.0,补云端样例未覆盖的边界)。 */
+    AI,
 }
 
 /** 测试用例,对应表 `test_case`(challenge_id, input, expected, 来源:用户/平台)。 */
