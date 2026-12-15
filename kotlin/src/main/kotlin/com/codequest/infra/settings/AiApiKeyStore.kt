@@ -17,7 +17,12 @@ object AiApiKeyStore {
     private fun attributes(): CredentialAttributes = CredentialAttributes("$SERVICE_NAME — ai-api-key")
 
     /** 读 key;未存储/无 IDE 环境(PasswordSafe 不可用)返回 null。 */
-    fun get(): String? = passwordSafe()?.get(attributes())?.password?.toString()?.takeIf { it.isNotBlank() }
+    fun get(): String? =
+        passwordSafe()
+            ?.get(attributes())
+            ?.password
+            ?.toString()
+            ?.takeIf { it.isNotBlank() }
 
     /** 写 key;空串清除(置 null 即删)。写失败(凭据库被组策略禁用等)抛出由调用方上下文决定。 */
     fun set(value: String) {

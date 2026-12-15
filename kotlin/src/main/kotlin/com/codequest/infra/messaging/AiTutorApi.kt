@@ -9,8 +9,8 @@ import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
-import java.time.Duration
 import java.nio.charset.StandardCharsets
+import java.time.Duration
 import java.util.logging.Logger
 
 /**
@@ -134,10 +134,11 @@ class AiTutorApi(
 
     private companion object {
         /** explicitNulls=false:config 未配置时 model 缺省不出现(前端判空简单,同 ReviewApi)。 */
-        val JSON = Json {
-            encodeDefaults = true
-            explicitNulls = false
-        }
+        val JSON =
+            Json {
+                encodeDefaults = true
+                explicitNulls = false
+            }
 
         /** 题面截断上限(字符):LC 中长题面 HTML 形态 ~1 万字符,30k 足以覆盖并留裕量。 */
         const val MAX_CONTENT_CHARS = 30_000
@@ -173,25 +174,27 @@ data class AiTutorConfig(
  * 占位符由调用方替换为设置的语言。
  */
 internal object AiTutorStages {
-    val TITLES = listOf(
-        "题目类型与思路",
-        "知识点与伪代码",
-        "参考实现",
-        "可优化点",
-        "优化后的代码",
-    )
+    val TITLES =
+        listOf(
+            "题目类型与思路",
+            "知识点与伪代码",
+            "参考实现",
+            "可优化点",
+            "优化后的代码",
+        )
 
-    private val INSTRUCTIONS = listOf(
-        "只回答两件事:①这题属于什么类型/套路(如「滑动窗口」「区间 DP」,点明即可);"
-            + "②大致的思考方向(一两句话,指出该往哪个方向想)。"
-            + "严禁给出任何伪代码、具体步骤、数据结构细节或代码——用户要的是「点一下」,不是答案。",
-        "回答两件事:①这题需要的关键知识点(涉及的数据结构、核心不变量/单调性、目标复杂度);"
-            + "②语言无关的伪代码(只描述流程,不绑定任何具体语言)。",
-        "给出一份完整、可直接通过在线判题的参考实现代码(用 {language} 语言),"
-            + "代码后附 2~4 条关键点说明(为什么这样写)。",
-        "针对第 3 层的参考实现,逐条列出可优化点:时间/空间复杂度、边界条件、可读性与健壮性;只列点,不改代码。",
-        "给出优化后的完整代码(用 {language} 语言),并在代码后逐条说明每处优化带来的收益。",
-    )
+    private val INSTRUCTIONS =
+        listOf(
+            "只回答两件事:①这题属于什么类型/套路(如「滑动窗口」「区间 DP」,点明即可);" +
+                "②大致的思考方向(一两句话,指出该往哪个方向想)。" +
+                "严禁给出任何伪代码、具体步骤、数据结构细节或代码——用户要的是「点一下」,不是答案。",
+            "回答两件事:①这题需要的关键知识点(涉及的数据结构、核心不变量/单调性、目标复杂度);" +
+                "②语言无关的伪代码(只描述流程,不绑定任何具体语言)。",
+            "给出一份完整、可直接通过在线判题的参考实现代码(用 {language} 语言)," +
+                "代码后附 2~4 条关键点说明(为什么这样写)。",
+            "针对第 3 层的参考实现,逐条列出可优化点:时间/空间复杂度、边界条件、可读性与健壮性;只列点,不改代码。",
+            "给出优化后的完整代码(用 {language} 语言),并在代码后逐条说明每处优化带来的收益。",
+        )
 
     /** 层标题;stage 越界返回 null(调用方按 400 拒)。 */
     fun title(stage: Int): String? = TITLES.getOrNull(stage - 1)
@@ -250,7 +253,10 @@ internal fun openAiCompatibleChat(
     val response = CHAT_CLIENT.send(request, HttpResponse.BodyHandlers.ofString())
     requireHttpOk(response)
     val completion = parseCompletion(response.body())
-    return completion.choices.firstOrNull()?.message?.content
+    return completion.choices
+        .firstOrNull()
+        ?.message
+        ?.content
         ?: error("AI 服务应答缺少 choices[0].message.content: ${response.body().take(ERROR_PREVIEW_CHARS)}")
 }
 

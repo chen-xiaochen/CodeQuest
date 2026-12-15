@@ -125,8 +125,13 @@ class CodeQuestHttpServerService(
                         AiTutorConfig(
                             baseUrl = state.aiBaseUrl,
                             model = state.aiModel,
-                            language = com.codequest.core.workspace.WorkspaceLanguage.fromId(state.aiLanguage)?.id ?: "java",
-                            apiKey = com.codequest.infra.settings.AiApiKeyStore.get(),
+                            language =
+                                com.codequest.core.workspace.WorkspaceLanguage
+                                    .fromId(state.aiLanguage)
+                                    ?.id ?: "java",
+                            apiKey =
+                                com.codequest.infra.settings.AiApiKeyStore
+                                    .get(),
                         )
                     },
                     problems = { project.getService(DatabaseManager::class.java).problemStore },
