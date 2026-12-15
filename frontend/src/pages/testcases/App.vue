@@ -181,9 +181,12 @@ const result = ref<TestRunPayload | null>(null)
 function handleTestRunResult(payload: unknown): void {
   const data = payload as TestRunPayload | null
   if (!data || typeof data.challengeId !== 'string') return
+  // 迟到的他题结果丢弃:页面已随开刷切到新题(2.4.1 修复——此前旧题结果会同屏
+  // 混入并经 adoptChallengeId 把整页劫持回旧题)。页面无定向(空 URL 首开)才采纳。
+  if (challengeId.value && data.challengeId !== challengeId.value) return
+  if (!challengeId.value) adoptChallengeId(data.challengeId)
   result.value = data
   busyTest.value = false
-  adoptChallengeId(data.challengeId)
 }
 
 // ---------------------------------------------------------------------------

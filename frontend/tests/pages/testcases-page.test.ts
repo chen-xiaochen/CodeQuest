@@ -192,6 +192,39 @@ describe('testcases page', () => {
     expect(wrapper.findAll('.results__table tbody tr')).toHaveLength(3)
   })
 
+  it('drops late result pushed for another challenge (2.4.1)', async () => {
+    const wrapper = await mountWithChallenge()
+
+    // 上一题(他题挑战)云测迟到完成:推送到达时页面已切到 c-1——结果与劫持均不得生效
+    window.__cqBridge?.emit(
+      JSON.stringify({
+        topic: TOPIC_TESTRUN_RESULT,
+        payload: JSON.stringify({
+          challengeId: 'c-old',
+          passed: 9,
+          total: 9,
+          rows: [{ input: 'x', expected: 'y', actual: 'y', passed: true }],
+        }),
+      }),
+    )
+    await flushPromises()
+
+    // 结果区不混入他题数据,页面 challengeId 不被劫持回旧题
+    expect(wrapper.find('.results__summary').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('9/9')
+    expect(wrapper.text()).toContain('两数之和') // 仍是 c-1 的用例列表
+
+    // 他题 busy 广播不影响本页(busy 已按 challengeId 过滤,同守卫语义)
+    window.__cqBridge?.emit(
+      JSON.stringify({
+        topic: TOPIC_CHALLENGE_BUSY,
+        payload: JSON.stringify({ kind: 'test', challengeId: 'c-old', running: true }),
+      }),
+    )
+    await flushPromises()
+    expect(wrapper.find('.toolbar .btn[disabled]').exists()).toBe(false)
+  })
+
   it('renders compile error text instead of table when errorText pushed', async () => {
     const wrapper = await mountWithChallenge()
 

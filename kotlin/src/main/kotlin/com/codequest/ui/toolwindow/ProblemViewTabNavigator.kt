@@ -59,6 +59,13 @@ class ProblemViewTabNavigator(
     @Volatile
     private var pendingAiTutor: String? = null
 
+    /**
+     * 用户当前所在挑战(2.4.1;最近一次 [challengeCreated] 记录)。
+     * 完成事件(提交/云测)属于他题时不再抢导航——用户已翻篇,迟到结果只走数据推送。
+     */
+    @Volatile
+    private var currentChallengeId: String? = null
+
     /** 工厂创建内容时注册控制器(随内容销毁置 null)。 */
     fun attach(controller: Controller?) {
         this.controller = controller
@@ -84,6 +91,7 @@ class ProblemViewTabNavigator(
 
     /** 开刷成功:更新测试用例/提交记录 tab 的 challengeId 联动(不切 tab;任意线程可调)。 */
     fun challengeCreated(challengeId: String) {
+        currentChallengeId = challengeId
         ApplicationManager.getApplication().invokeLater {
             val handler = controller
             if (handler == null) {
@@ -116,11 +124,17 @@ class ProblemViewTabNavigator(
         }
     }
 
-    /** 提交完成导航:激活右窗 + 选中提交记录 tab + challengeId 过滤。 */
-    fun showSubmissions(challengeId: String?) = showTab(Tab.SUBMISSIONS, challengeId)
+    /** 提交完成导航:激活右窗 + 选中提交记录 tab + challengeId 过滤(2.4.1:他题迟到完成不导航)。 */
+    fun showSubmissions(challengeId: String?) {
+        if (!shouldNavigateCompletion(challengeId, currentChallengeId)) return
+        showTab(Tab.SUBMISSIONS, challengeId)
+    }
 
-    /** 云端测试完成导航:激活右窗 + 选中测试用例 tab(结果展示页)。 */
-    fun showTestCases() = showTab(Tab.TEST_CASES, null)
+    /** 云端测试完成导航:激活右窗 + 选中测试用例 tab(结果展示页;2.4.1 同款守卫)。 */
+    fun showTestCases(challengeId: String? = null) {
+        if (!shouldNavigateCompletion(challengeId, currentChallengeId)) return
+        showTab(Tab.TEST_CASES, null)
+    }
 
     /**
      * 题面页「AI 伴学」按钮导航(2.3.0):激活右窗 + 选中 AI 伴学 tab + 定向题目。
@@ -133,3 +147,13 @@ class ProblemViewTabNavigator(
         const val TOOL_WINDOW_ID = "CodeQuest Problem View"
     }
 }
+
+/**
+ * 完成事件导航守卫(2.4.1,纯函数单测锁定):提交/云测完成时,事件所属挑战与用户
+ * 当前挑战(最近开刷)不一致 → 不导航(用户已在做下一题,迟到结果只走数据推送,
+ * 不把页面拖回旧题)。任一侧未知(未开刷过/事件无挑战概念)按原行为导航。
+ */
+internal fun shouldNavigateCompletion(
+    requested: String?,
+    current: String?,
+): Boolean = requested == null || current == null || requested == current

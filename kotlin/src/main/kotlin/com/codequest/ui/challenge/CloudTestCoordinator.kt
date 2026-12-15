@@ -222,7 +222,8 @@ class CloudTestCoordinator(
     ) {
         val payload = TestRunResultState.resultPayload(challengeId, result, inputs, mode)
         latestResult = challengeId to payload
-        project.getService(ProblemViewTabNavigator::class.java).showTestCases()
+        // 2.4.1:导航带挑战守卫——用户已开刷下一题时,他题迟到结果不抢 tab(推送照发,页面按 challengeId 过滤)
+        project.getService(ProblemViewTabNavigator::class.java).showTestCases(challengeId)
         val target = bridge
         if (target == null) {
             logger.info("testcases tab bridge not attached; result kept for testrun:latest pickup")
