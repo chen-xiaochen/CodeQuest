@@ -109,6 +109,18 @@ class CodeQuestSettings : PersistentStateComponent<CodeQuestSettings.State> {
         state = state.copy(lastOpenedProblem = encoded)
     }
 
+    /**
+     * 2.2.0:写入 AI 伴学设置(apiKey 走 PasswordSafe,见 [AiApiKeyStore],不进 state)。
+     * 无变更 topic:题面页按请求经 `/api/ai/config` 现读,改设置即刻对新请求生效。
+     */
+    fun updateAiSettings(
+        baseUrl: String,
+        model: String,
+        language: String,
+    ) {
+        state = state.copy(aiBaseUrl = baseUrl, aiModel = model, aiLanguage = language)
+    }
+
     data class State(
         /** 数据库文件夹绝对路径;空 = 使用默认目录 `~/.codequest/`。 */
         var databaseFolder: String = "",
@@ -123,6 +135,12 @@ class CodeQuestSettings : PersistentStateComponent<CodeQuestSettings.State> {
         var customCss: String = "",
         /** 1.6.0:最近打开的题目持久化串(`platformId\tremoteId`,空 = 未记录),启动时恢复题面。 */
         var lastOpenedProblem: String = "",
+        /** 2.2.0:AI 伴学 OpenAI 兼容接口 base URL(如 `https://api.deepseek.com`,可含 `/v1`);空 = 未配置。 */
+        var aiBaseUrl: String = "",
+        /** 2.2.0:AI 伴学模型名(如 `deepseek-chat`);空 = 未配置。 */
+        var aiModel: String = "",
+        /** 2.2.0:AI 伴学参考代码语言(`WorkspaceLanguage.id` 形态;空 = 按 Java)。 */
+        var aiLanguage: String = "",
     )
 
     /**

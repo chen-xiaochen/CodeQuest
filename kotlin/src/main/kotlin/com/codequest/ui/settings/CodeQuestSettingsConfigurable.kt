@@ -5,6 +5,7 @@ import com.codequest.core.workspace.TemplateStyle
 import com.codequest.core.workspace.WorkspaceLanguage
 import com.codequest.infra.db.DatabaseFolders
 import com.codequest.infra.i18n.PluginBundle
+import com.codequest.infra.settings.AiApiKeyStore
 import com.codequest.infra.settings.CodeQuestSettings
 import com.intellij.ide.actions.RevealFileAction
 import com.intellij.openapi.diagnostic.Logger
@@ -22,6 +23,8 @@ import java.nio.file.Files
 import java.nio.file.Paths
 import javax.swing.JComboBox
 import javax.swing.JComponent
+import javax.swing.JPasswordField
+import javax.swing.JTextField
 
 /**
  * CodeQuest 设置面板(WP15 数据库文件夹 / WP39 模板与自定义 CSS):Kotlin UI DSL。
@@ -79,6 +82,12 @@ class CodeQuestSettingsConfigurable(
     private var cssArea: JBTextArea? = null
     private var drafts: TemplateDraftsState? = null
 
+    /** 2.2.0:AI 伴学区块组件(引用同 folderField 模式:createComponent 创建,reset/apply 读写)。 */
+    private var aiBaseUrlField: JTextField? = null
+    private var aiApiKeyField: JPasswordField? = null
+    private var aiModelField: JTextField? = null
+    private var aiLanguageCombo: JComboBox<WorkspaceLanguage>? = null
+
     override fun getDisplayName(): String = PluginBundle.message("settings.displayName")
 
     override fun createComponent(): JComponent {
@@ -104,6 +113,19 @@ class CodeQuestSettingsConfigurable(
         templateArea = templateEditor
         val cssEditor = codeTextArea(rows = CSS_AREA_ROWS)
         cssArea = cssEditor
+
+        // 2.2.0:AI 伴学区块(baseUrl/model/语言进 state,apiKey 走 PasswordSafe)
+        val aiUrl = JTextField().apply { text = settings.state.aiBaseUrl }
+        aiBaseUrlField = aiUrl
+        val aiKey = JPasswordField()
+        aiApiKeyField = aiKey
+        val aiModel = JTextField().apply { text = settings.state.aiModel }
+        aiModelField = aiModel
+        val aiLanguage =
+            JComboBox(languages.toTypedArray()).apply {
+                selectedItem = WorkspaceLanguage.fromId(settings.state.aiLanguage) ?: WorkspaceLanguage.JAVA
+            }
+        aiLanguageCombo = aiLanguage
 
         return panel {
             row(PluginBundle.message("settings.databaseFolder.label")) {
@@ -164,6 +186,27 @@ class CodeQuestSettingsConfigurable(
                     cell(cssEditor).resizableColumn().align(Align.FILL)
                 }.resizableRow()
             }
+
+            // 2.2.0:AI 伴学(OpenAI 兼容接口;apiKey 走 PasswordSafe 不落 XML)
+            group(PluginBundle.message("settings.ai.group")) {
+                row {
+                    comment(PluginBundle.message("settings.ai.description"))
+                }
+                row(PluginBundle.message("settings.ai.baseUrl.label")) {
+                    cell(aiUrl).resizableColumn().align(Align.FILL)
+                    comment(PluginBundle.message("settings.ai.baseUrl.comment"))
+                }
+                row(PluginBundle.message("settings.ai.apiKey.label")) {
+                    cell(aiKey).resizableColumn().align(Align.FILL)
+                }
+                row(PluginBundle.message("settings.ai.model.label")) {
+                    cell(aiModel).resizableColumn().align(Align.FILL)
+                    comment(PluginBundle.message("settings.ai.model.comment"))
+                }
+                row(PluginBundle.message("settings.ai.language.label")) {
+                    cell(aiLanguage)
+                }
+            }
         }
     }
 
@@ -174,7 +217,13 @@ class CodeQuestSettingsConfigurable(
         // 当前 (风格,语言) 的编辑器文本未 flush,按实时值参与判定(与 apply 的 flush 语义一致)
         val templatesModified =
             drafts?.isModified(styleComboValue, languageComboValue.id, templateArea?.text.orEmpty()) ?: false
-        return folderModified || cssModified || templatesModified
+        // 2.2.0:AI 伴学四字段(apiKey 只判输入是否与存储不同——PasswordSafe 读一次参与比较)
+        val aiModified =
+            aiBaseUrlField?.text?.trim() != state.aiBaseUrl ||
+                aiModelField?.text?.trim() != state.aiModel ||
+                (aiLanguageCombo?.selectedItem as? WorkspaceLanguage)?.id != WorkspaceLanguage.fromId(state.aiLanguage)?.id ||
+                String(aiApiKeyField?.password ?: charArrayOf()).takeIf { it.isNotEmpty() } != AiApiKeyStore.get()
+        return folderModified || cssModified || templatesModified || aiModified
     }
 
     override fun reset() {
@@ -193,6 +242,11 @@ class CodeQuestSettingsConfigurable(
         languageCombo?.selectedItem = languageComboValue
         suppressTemplateSelection = false
         templateArea?.text = drafts?.editorText(styleComboValue, languageComboValue.id).orEmpty()
+        // 2.2.0:AI 伴学区块回填(apiKey 来自 PasswordSafe)
+        aiBaseUrlField?.text = state.aiBaseUrl
+        aiModelField?.text = state.aiModel
+        aiLanguageCombo?.selectedItem = WorkspaceLanguage.fromId(state.aiLanguage) ?: WorkspaceLanguage.JAVA
+        aiApiKeyField?.text = AiApiKeyStore.get().orEmpty()
     }
 
     override fun apply() {
@@ -218,6 +272,13 @@ class CodeQuestSettingsConfigurable(
         // 并把编辑器回填为规范文本(空覆盖 → 内置默认)
         drafts = TemplateDraftsState(initial = settings.state.templates)
         templateArea?.text = drafts?.editorText(styleComboValue, languageComboValue.id).orEmpty()
+        // 2.2.0:AI 伴学持久化(三个文本字段进 state,apiKey 走 PasswordSafe;同步回填保持基线一致)
+        settings.updateAiSettings(
+            baseUrl = aiBaseUrlField?.text?.trim().orEmpty(),
+            model = aiModelField?.text?.trim().orEmpty(),
+            language = (aiLanguageCombo?.selectedItem as? WorkspaceLanguage)?.id.orEmpty(),
+        )
+        AiApiKeyStore.set(aiApiKeyField?.password?.let { String(it) }.orEmpty())
         // 修复#45 附带加固:切库失败不再判定整个 apply 失败——模板/CSS 已写入 state,
         // 若在此抛异常,设置对话框报"无法保存设置"会让用户误以为**全部**改动未生效;
         // 失败仅记日志(重启后按新路径打开),不阻塞设置保存。
@@ -239,6 +300,10 @@ class CodeQuestSettingsConfigurable(
         templateArea = null
         cssArea = null
         drafts = null
+        aiBaseUrlField = null
+        aiApiKeyField = null
+        aiModelField = null
+        aiLanguageCombo = null
     }
 
     /** 用系统文件管理器打开当前数据库文件夹(空串回退默认目录,目录不存在时先创建,异常仅记日志)。 */

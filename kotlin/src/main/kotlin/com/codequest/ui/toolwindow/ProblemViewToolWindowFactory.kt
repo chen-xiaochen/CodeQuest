@@ -129,6 +129,8 @@ class ProblemViewToolWindowFactory :
                 AuthLoginBridge.register(project, bridge)
                 // 1.0.x:一键开刷(challenge:create,题面数据全量自动带入)
                 ChallengeCreateBridge.register(project, bridge)
+                // 2.2.0:AI 伴学未配置引导打开设置页(ai:openSettings)
+                AiSettingsBridge.register(project, bridge)
                 // WP26:题解列表外链 → 系统浏览器(nav:openUrl 桥消息)
                 bridge.on(ExternalLinkOpener.TOPIC_NAV_OPEN_URL) { payload ->
                     val request = parseOpenUrlPayload(payload)

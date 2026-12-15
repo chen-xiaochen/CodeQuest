@@ -27,6 +27,7 @@
  */
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import AppShell from '../../components/AppShell.vue'
+import AiTutor from './AiTutor.vue'
 import SolutionsReader from './SolutionsReader.vue'
 import { TOPIC_AUTH_LOGIN, TOPIC_AUTH_LOGIN_RESULT, TOPIC_CHALLENGE_CREATE, TOPIC_CHALLENGE_CREATE_RESULT, TOPIC_SUBMISSION_UPDATED, TOPIC_WEBVIEW_ZOOM, cqBridge } from '../../bridge/cq-bridge'
 import {
@@ -589,6 +590,9 @@ onUnmounted(() => {
           <p class="hints__text">{{ decodeEntities(hint) }}</p>
         </details>
       </section>
+
+      <!-- 2.2.0:AI 伴学(层层递进提示;未配置展示引导,附属能力失败整块隐藏) -->
+      <AiTutor :platform="platform" :remote-id="remoteId" />
 
       <!-- WP26/WP31:题解区块与正文阅读器 -->
       <SolutionsReader

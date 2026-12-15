@@ -116,6 +116,22 @@ class CodeQuestHttpServerService(
             // 1.9.0 F1/F2:收藏写/题目提示端点——经 SPI 注册表按能力探测解析平台
             // (LC 两变体),纯透传不落库
             favoriteWriteApi = FavoriteWriteApi(),
+            // 2.2.0:AI 伴学端点——配置按请求现读(改设置即刻生效),题面取本地缓存;
+            // apiKey 走 PasswordSafe(不进 XML state)
+            aiTutorApi =
+                AiTutorApi(
+                    settings = {
+                        val state = CodeQuestSettings.getInstance(project).state
+                        AiTutorConfig(
+                            baseUrl = state.aiBaseUrl,
+                            model = state.aiModel,
+                            language = com.codequest.core.workspace.WorkspaceLanguage.fromId(state.aiLanguage)?.id ?: "java",
+                            apiKey = com.codequest.infra.settings.AiApiKeyStore.get(),
+                        )
+                    },
+                    problems = { project.getService(DatabaseManager::class.java).problemStore },
+                    chat = ::openAiCompatibleChat,
+                ),
         )
 
     /** 服务基地址;未启动时为 null。 */

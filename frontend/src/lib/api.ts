@@ -866,6 +866,47 @@ export function updateReviewConfig(intervals: number[]): Promise<ReviewConfigRes
 }
 
 // ---------------------------------------------------------------------------
+// 2.2.0:AI 伴学(层层递进提示;一次请求只生成一层)
+// ---------------------------------------------------------------------------
+
+/** 配置快照(GET /api/ai/config;configured=false 时页面展示配置引导)。 */
+export interface AiTutorConfig {
+  configured: boolean
+  /** 未配置时缺省(explicitNulls=false 不出现)。 */
+  model: string | null
+  /** 参考代码语言(WorkspaceLanguage.id)。 */
+  language: string
+}
+
+/** GET /api/ai/config(端点未装配等附属失败由页面静默降级隐藏区块)。 */
+export function fetchAiTutorConfig(): Promise<AiTutorConfig> {
+  return getJson<AiTutorConfig>('/api/ai/config')
+}
+
+/** 已揭示层(作为后续请求 history 带回,供模型衔接且不剧透)。 */
+export interface AiHintHistoryItem {
+  stage: number
+  content: string
+}
+
+/** 单层提示(POST /api/ai/hints;title 为后端常量层标题,content 为 markdown)。 */
+export interface AiHintResult {
+  stage: number
+  title: string
+  content: string
+}
+
+/** POST /api/ai/hints:生成第 stage 层(1..5)。 */
+export function requestAiHint(request: {
+  platform: string
+  remoteId: string
+  stage: number
+  history: AiHintHistoryItem[]
+}): Promise<AiHintResult> {
+  return sendJson<AiHintResult>('/api/ai/hints', 'POST', JSON.stringify(request))
+}
+
+// ---------------------------------------------------------------------------
 // 1.7.0 F2(WP64):站内提交历史同步
 // ---------------------------------------------------------------------------
 

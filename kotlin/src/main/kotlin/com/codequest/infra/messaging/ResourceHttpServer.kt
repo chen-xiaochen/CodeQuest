@@ -48,6 +48,8 @@ import java.util.logging.Logger
  *   `GET /api/daily-question?platform=`;
  *   收藏写/提示端点(1.9.0 F1/F2,经 [favoriteWriteApi] 注入后启用):
  *   `POST /api/favorite/toggle`、`GET /api/problem/{remoteId}/hints?platform=`;
+ *   AI 伴学端点(2.2.0,经 [aiTutorApi] 注入后启用):`GET /api/ai/config`、
+ *   `POST /api/ai/hints`(OpenAI 兼容接口,层层递进提示);
  *   自定义 CSS 端点(WP39,经 [customCss] provider 注入):`GET /api/custom.css`
  *   返回 text/css(未设置空体);
  *   其余骨架 404
@@ -81,6 +83,9 @@ class ResourceHttpServer(
     /** 收藏写与提示端点(1.9.0 F1/F2,经 [favoriteWriteApi] 注入后启用):
      *  `POST /api/favorite/toggle`、`GET /api/problem/{remoteId}/hints?platform=`。 */
     private val favoriteWriteApi: FavoriteWriteApi? = null,
+    /** AI 伴学端点(2.2.0,经 [aiTutorApi] 注入后启用):`GET /api/ai/config`、
+     *  `POST /api/ai/hints`(层层递进提示,题面取本地缓存)。 */
+    private val aiTutorApi: AiTutorApi? = null,
     /** WP39:题面自定义 CSS(按请求现读设置,改设置即刻对新请求生效);缺省空 = 未设置。 */
     private val customCss: () -> String = { "" },
 ) {
@@ -222,6 +227,7 @@ class ResourceHttpServer(
                         { handleReviewRoutes(exchange, path) },
                         { handleDailyQuestionRoutes(exchange, path, query) },
                         { handleFavoriteWriteRoutes(exchange, path) },
+                        { handleAiTutorRoutes(exchange, path) },
                     )
                 if (families.none { it() }) {
                     respond(exchange, STATUS_NOT_FOUND, "application/json; charset=UTF-8", NOT_FOUND_RESPONSE.toByteArray())
@@ -553,6 +559,45 @@ class ResourceHttpServer(
         block: suspend (FavoriteWriteApi) -> ProblemApiResponse,
     ) {
         val api = favoriteWriteApi
+        val response =
+            if (api == null) {
+                ProblemApiResponse(STATUS_SERVICE_UNAVAILABLE, """{"error":"api-not-configured"}""")
+            } else {
+                runBlocking { block(api) }
+            }
+        respondJson(exchange, response.status, response.json, response.headers)
+    }
+
+    /** AI 伴学端点路由家族(2.2.0 config/hints;形态同 [handleReviewRoutes])。 */
+    private fun handleAiTutorRoutes(
+        exchange: HttpExchange,
+        path: String,
+    ): Boolean {
+        val method = exchange.requestMethod.uppercase()
+        when {
+            path == "/api/ai/config" && exchange.isGet() -> {
+                runAiTutorApi(exchange) { api -> api.config() }
+            }
+
+            // 层层递进提示生成(body {platform, remoteId, stage, history})
+            path == "/api/ai/hints" && method == "POST" -> {
+                val body = exchange.requestBody.readBytes().toString(StandardCharsets.UTF_8)
+                runAiTutorApi(exchange) { api -> api.hints(body) }
+            }
+
+            else -> {
+                return false
+            }
+        }
+        return true
+    }
+
+    /** 执行 [AiTutorApi] 调用并回写应答(形态同 [runRatingApi],2.2.0)。 */
+    private fun runAiTutorApi(
+        exchange: HttpExchange,
+        block: suspend (AiTutorApi) -> ProblemApiResponse,
+    ) {
+        val api = aiTutorApi
         val response =
             if (api == null) {
                 ProblemApiResponse(STATUS_SERVICE_UNAVAILABLE, """{"error":"api-not-configured"}""")

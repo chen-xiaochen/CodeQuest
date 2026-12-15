@@ -79,6 +79,9 @@ export const TOPIC_SUBMISSION_SUBMIT = 'submission:submit'
 /** 测试/提交进行状态推送(Kotlin → 页面);payload {kind: 'test' | 'submit', challengeId: string | null, running}。 */
 export const TOPIC_CHALLENGE_BUSY = 'challenge:busy'
 
+/** 2.2.0:AI 伴学未配置引导打开设置页(页面 → Kotlin);无 payload。 */
+export const TOPIC_AI_OPEN_SETTINGS = 'ai:openSettings'
+
 declare global {
   interface Window {
     /** JBCefJSQuery 注入的 JS→Kotlin 发送函数。 */
