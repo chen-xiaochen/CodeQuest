@@ -84,7 +84,7 @@ function openDailyQuestion(): void {
 </template>
 
 <style scoped>
-/* 力扣 CN 今日题目横幅(常驻卡片,点击开题面;难度徽标复用 .diff-badge) */
+/* 力扣 CN 今日题目横幅(常驻卡片,点击开题面;面板底 + accent 左边条保留引导感,难度徽标复用 .diff-badge) */
 .daily {
   display: flex;
   align-items: center;
@@ -94,9 +94,10 @@ function openDailyQuestion(): void {
   text-align: left;
   margin: 0 0 10px;
   padding: 8px 12px;
-  border: 1px solid var(--cq-accent);
+  border: 1px solid var(--cq-border);
+  border-left: 3px solid var(--cq-accent);
   border-radius: 8px;
-  background: var(--cq-accent-soft);
+  background: var(--cq-panel);
   color: var(--cq-fg);
   cursor: pointer;
 }

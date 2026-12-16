@@ -11,11 +11,15 @@
  * Refresh 按钮兜底);URL 带 challengeId 时工具栏显示「测试」「提交」两键(经桥
  * `testrun:run` / `submission:submit` 发起,`challenge:busy` 期间置灰)。
  * WP50:文案全面中文化(判定文案在 lib/verdict.ts,与 PluginBundle_zh 对齐)。
+ * UX 修缮:行首 caret 展开指示;复制失败行内提示;就绪轮询超时按钮复位+顶部
+ * 提示;站内行「查看题面」经桥 `nav:openProblem` 回题面(刷题流闭环)。
  */
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import AppShell from '../../components/AppShell.vue'
+import CqIcon from '../../components/CqIcon.vue'
 import {
   TOPIC_CHALLENGE_BUSY,
+  TOPIC_NAV_OPEN_PROBLEM,
   TOPIC_SUBMISSION_SUBMIT,
   TOPIC_SUBMISSION_UPDATED,
   TOPIC_TESTRUN_RUN,
@@ -171,6 +175,14 @@ function remoteViewUrl(item: RemoteSubmissionItem): string {
   return `https://${domain}/submissions/detail/${item.remoteId}/`
 }
 
+/** 刷题流闭环:站内行一键回题面(经桥 nav:openProblem,同检索页 openProblem 用法)。 */
+function openRemoteProblem(item: RemoteSubmissionItem): void {
+  bridge.send(TOPIC_NAV_OPEN_PROBLEM, {
+    platformId: item.platformId,
+    remoteId: item.remoteId,
+  })
+}
+
 // ---------------------------------------------------------------------------
 // WP36:详情面板(展开互斥;按 id 缓存)
 // ---------------------------------------------------------------------------
@@ -262,20 +274,33 @@ function highlightedCode(id: string): string {
   return highlightCode(detail.code, detail.language)
 }
 
-/** 复制按钮回显(1.2s 后复位;剪贴板不可用时静默,手动选中复制兜底)。 */
+/** 复制按钮回显:成功「已复制」1.2s;失败「复制失败」3s(剪贴板缺失/权限拒绝均不再静默)。 */
 const copiedId = ref<string | null>(null)
+const copyFailedId = ref<string | null>(null)
 let copyTimer: ReturnType<typeof setTimeout> | null = null
 
 async function copyCode(id: string): Promise<void> {
+  let failed = false
   try {
-    await navigator.clipboard?.writeText(detailOf(id).code)
+    if (navigator.clipboard == null) throw new Error('clipboard unavailable')
+    await navigator.clipboard.writeText(detailOf(id).code)
+  } catch {
+    // 非安全上下文/权限拒绝/无剪贴板 API:行内短提示兜底,仍可手动选中复制
+    failed = true
+  }
+  if (copyTimer) clearTimeout(copyTimer)
+  if (failed) {
+    copiedId.value = null
+    copyFailedId.value = id
+    copyTimer = setTimeout(() => {
+      copyFailedId.value = null
+    }, 3000)
+  } else {
+    copyFailedId.value = null
     copiedId.value = id
-    if (copyTimer) clearTimeout(copyTimer)
     copyTimer = setTimeout(() => {
       copiedId.value = null
     }, 1200)
-  } catch {
-    // 忽略:非安全上下文/权限拒绝
   }
 }
 
@@ -292,25 +317,33 @@ const busySubmit = ref(false)
 // 桥就绪探测:页面 JS 先于 Kotlin 注入 cqSend 时轮询重试(与测试用例页同法)
 let readyTimer: ReturnType<typeof setTimeout> | null = null
 
-function sendWhenReady(topic: string, payload: unknown, tries = 20): void {
+/** 就绪轮询超时后要复位的按钮(测试/提交各自复位,不误伤另一侧真实 busy)。 */
+type ReadyKind = 'test' | 'submit'
+
+function sendWhenReady(topic: string, payload: unknown, kind: ReadyKind, tries = 20): void {
   readyTimer = null
   if (typeof window.cqSend === 'function') {
     bridge.send(topic, payload)
     return
   }
   if (tries > 0) {
-    readyTimer = setTimeout(() => sendWhenReady(topic, payload, tries - 1), 250)
+    readyTimer = setTimeout(() => sendWhenReady(topic, payload, kind, tries - 1), 250)
+    return
   }
+  // 5s 仍未就绪:按钮复位 + 复用顶部错误通道提示,不再静默放弃
+  if (kind === 'test') busyTest.value = false
+  else busySubmit.value = false
+  error.value = 'IDE 连接未就绪，请重试'
 }
 
 function runTest(): void {
   if (busyTest.value) return
-  sendWhenReady(TOPIC_TESTRUN_RUN, { challengeId, mode: 'cases' })
+  sendWhenReady(TOPIC_TESTRUN_RUN, { challengeId, mode: 'cases' }, 'test')
 }
 
 function submit(): void {
   if (busySubmit.value) return
-  sendWhenReady(TOPIC_SUBMISSION_SUBMIT, { challengeId })
+  sendWhenReady(TOPIC_SUBMISSION_SUBMIT, { challengeId }, 'submit')
 }
 
 interface BusyPayload {
@@ -393,7 +426,9 @@ onUnmounted(() => {
             @click="toggleDetail(item.id)"
           >
             <td class="submissions__problem">
-              <span class="submissions__name">{{ item.challengeName ?? item.challengeId }}</span>
+              <span class="submissions__name">
+                <CqIcon name="caret" :size="10" class="submissions__caret" />{{ item.challengeName ?? item.challengeId }}
+              </span>
               <span class="submissions__meta">{{ item.platformId }} · #{{ item.remoteSubmissionId }}</span>
             </td>
             <td>{{ item.language }}</td>
@@ -443,9 +478,10 @@ onUnmounted(() => {
                     v-if="tabOf(item.id) === 'code' && hasCode(item.id)"
                     type="button"
                     class="detail__copy"
+                    :class="{ 'detail__copy--failed': copyFailedId === item.id }"
                     @click="copyCode(item.id)"
                   >
-                    {{ copiedId === item.id ? '已复制' : '复制' }}
+                    {{ copiedId === item.id ? '已复制' : copyFailedId === item.id ? '复制失败' : '复制' }}
                   </button>
                 </div>
 
@@ -520,7 +556,7 @@ onUnmounted(() => {
                     target="_blank"
                     rel="noopener noreferrer"
                   >
-                    在 {{ detailOf(item.id).platformId }} 查看 ↗
+                    站外查看 <CqIcon name="externalLink" />
                   </a>
                 </template>
               </div>
@@ -536,10 +572,20 @@ onUnmounted(() => {
               @click="toggleRemote(row.key)"
             >
               <td class="submissions__problem">
-                <span class="submissions__name">{{ row.item.title }}</span>
+                <span class="submissions__name">
+                  <CqIcon name="caret" :size="10" class="submissions__caret" />{{ row.item.title }}
+                </span>
                 <span class="submissions__meta">
                   {{ row.item.platformId }} · #{{ row.item.remoteId }}
                   <span class="submissions__remote-badge">站内</span>
+                  <button
+                    v-if="row.item.platformId && row.item.remoteId"
+                    type="button"
+                    class="submissions__open-problem"
+                    @click.stop="openRemoteProblem(row.item)"
+                  >
+                    查看题面
+                  </button>
                 </span>
               </td>
               <td>{{ row.item.lang }}</td>
@@ -597,7 +643,7 @@ onUnmounted(() => {
                     target="_blank"
                     rel="noopener noreferrer"
                   >
-                    在 {{ row.item.platformId }} 查看 ↗
+                    站外查看 <CqIcon name="externalLink" />
                   </a>
                 </div>
               </td>
@@ -659,8 +705,6 @@ onUnmounted(() => {
   padding: 6px 10px;
   font-size: 11px;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   color: var(--cq-muted);
   border-bottom: 1px solid var(--cq-border);
 }
@@ -681,6 +725,23 @@ onUnmounted(() => {
 
 .submissions__row--expanded {
   background: var(--cq-panel-raised);
+}
+
+/* 行展开指示:题目列首 caret,展开旋转 180°,随行 hover 转强调色 */
+.submissions__caret {
+  margin-right: 2px;
+  color: var(--cq-muted);
+  transition:
+    transform 0.15s ease,
+    color 0.15s ease;
+}
+
+.submissions__row:hover .submissions__caret {
+  color: var(--cq-accent);
+}
+
+.submissions__row--expanded .cq-icon {
+  transform: rotate(180deg);
 }
 
 .submissions__num {
@@ -719,7 +780,7 @@ onUnmounted(() => {
   border-radius: 999px;
   font-size: 11px;
   font-weight: 600;
-  color: #ffffff;
+  color: var(--cq-bg);
   white-space: nowrap;
 }
 
@@ -736,7 +797,8 @@ onUnmounted(() => {
 }
 
 .verdict-badge--crash {
-  background: var(--cq-accent);
+  /* crash = 运行时/编译错误,语义取危险色(与 rejected 同族) */
+  background: var(--cq-danger);
 }
 
 .verdict-badge--partial {
@@ -779,10 +841,8 @@ onUnmounted(() => {
 }
 
 .detail__meta-item dt {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   color: var(--cq-muted);
   margin-bottom: 2px;
 }
@@ -898,6 +958,11 @@ onUnmounted(() => {
   border-color: var(--cq-accent);
 }
 
+.detail__copy--failed {
+  color: var(--cq-danger);
+  border-color: var(--cq-danger);
+}
+
 .detail__code {
   margin: 0;
   padding: 10px 12px;
@@ -938,5 +1003,20 @@ onUnmounted(() => {
 
 .submissions__row--remote .submissions__name {
   color: var(--cq-muted);
+}
+
+/* 刷题流闭环:站内行「查看题面」行内链接(经桥 nav:openProblem 打开题面窗) */
+.submissions__open-problem {
+  margin-left: 6px;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  color: var(--cq-accent);
+  cursor: pointer;
+}
+
+.submissions__open-problem:hover {
+  text-decoration: underline;
 }
 </style>

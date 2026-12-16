@@ -5,6 +5,7 @@
  * props/emit 管理。
  */
 import { computed, ref } from 'vue'
+import CqIcon from '../../components/CqIcon.vue'
 import { TOPIC_NAV_OPEN_URL, cqBridge } from '../../bridge/cq-bridge'
 import {
   describeError,
@@ -166,11 +167,11 @@ function openSolution(url: string): void {
             type="button"
             class="solutions__nav-btn"
             :disabled="!canBack"
-            title="返回列表 / 上一篇"
-            aria-label="后退"
+            :title="readerCursor === 0 ? '返回题解列表' : '上一篇'"
+            :aria-label="readerCursor === 0 ? '返回题解列表' : '上一篇'"
             @click="goBack"
           >
-            ←
+            <CqIcon name="arrowLeft" />
           </button>
           <button
             type="button"
@@ -180,7 +181,7 @@ function openSolution(url: string): void {
             aria-label="前进"
             @click="goForward"
           >
-            →
+            <CqIcon name="arrowRight" />
           </button>
           <button
             type="button"
@@ -190,7 +191,7 @@ function openSolution(url: string): void {
             aria-label="刷新"
             @click="refresh"
           >
-            ⟳
+            <CqIcon name="refresh" />
           </button>
         </div>
       </div>
@@ -221,7 +222,7 @@ function openSolution(url: string): void {
             @click="openArticle(article)"
           >
             <span class="solutions__item-title">{{ article.title }}</span>
-            <span class="solutions__read">阅读 ›</span>
+            <span class="solutions__read" title="阅读题解">阅读 <CqIcon name="arrowRight" :size="8" /></span>
           </button>
         </li>
       </ul>
@@ -238,7 +239,7 @@ function openSolution(url: string): void {
           :title="currentArticle.url"
           @click="openSolution(currentArticle.url)"
         >
-          站外打开 ↗
+          站外打开 <CqIcon name="externalLink" />
         </button>
       </header>
       <p v-if="contentLoading" class="reader__state">正在加载正文…</p>
@@ -423,8 +424,9 @@ function openSolution(url: string): void {
   color: var(--cq-danger);
 }
 
+/* 正文区抬到 75vh:长题解少一截双滚动(外层页面滚动为主) */
 .reader__body {
-  max-height: 60vh;
+  max-height: 75vh;
   overflow-y: auto;
   padding-right: 4px;
 }

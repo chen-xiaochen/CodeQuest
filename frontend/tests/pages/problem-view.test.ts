@@ -118,7 +118,7 @@ describe('problem-view source badge', () => {
         : happyHandler()(url)
     const cache = mount(ProblemViewApp)
     await flushPromises()
-    expect(cache.find('.statement-header__source').text()).toBe('cache')
+    expect(cache.find('.statement-header__source').text()).toBe('本地缓存')
   })
 })
 
@@ -488,6 +488,9 @@ describe('problem-view start coding (1.0.x challenge:create)', () => {
 
     const button = wrapper.find('.statement-header__start')
     expect(button.exists()).toBe(true)
+    // 2.5.0:本页主操作走 accent 主色基元,排布在 actions 行
+    expect(button.classes()).toContain('btn--primary')
+    expect(wrapper.find('.statement-header__actions').find('.statement-header__start').exists()).toBe(true)
 
     await button.trigger('click')
     expect(sends).toEqual([
@@ -504,7 +507,7 @@ describe('problem-view start coding (1.0.x challenge:create)', () => {
     ])
   })
 
-  it('shows failure message when creation result is not ok and clears pending on success', async () => {
+  it('shows failure message when creation result is not ok, and success toast on ok', async () => {
     handler = happyHandler()
     vi.stubGlobal('cqSend', () => {})
 
@@ -520,7 +523,9 @@ describe('problem-view start coding (1.0.x challenge:create)', () => {
     })
     await flushPromises()
 
-    expect(wrapper.find('.statement-header__start-msg').text()).toContain('boom')
+    // 失败:header 下独立错误行(role=alert)
+    expect(wrapper.find('.state--error').attributes('role')).toBe('alert')
+    expect(wrapper.find('.state--error').text()).toContain('boom')
     expect((wrapper.find('.statement-header__start').element as HTMLButtonElement).disabled).toBe(false)
 
     await wrapper.find('.statement-header__start').trigger('click')
@@ -530,7 +535,9 @@ describe('problem-view start coding (1.0.x challenge:create)', () => {
     })
     await flushPromises()
 
-    expect(wrapper.find('.statement-header__start-msg').exists()).toBe(false)
+    // 成功:错误行消失 + 成功 toast(原成功无感,2.5.0 起补 toast)
+    expect(wrapper.find('.state--error').exists()).toBe(false)
+    expect(wrapper.find('.toast--ok').text()).toBe('已打开工作区，去编辑器开写')
     expect((wrapper.find('.statement-header__start').element as HTMLButtonElement).disabled).toBe(false)
   })
 })

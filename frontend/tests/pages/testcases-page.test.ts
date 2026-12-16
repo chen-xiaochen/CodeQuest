@@ -1,9 +1,12 @@
 /**
  * 1.5.0:testcases 页(右窗「测试用例」tab)——URL challengeId 拉列表/来源徽标/
  * 行内编辑 CRUD 调用/云端测试结果区三态(空/汇总表格/CE 全文)/桥推送采纳新挑战。
+ * 2.5.0:三钮图标与 title、删除两步确认(5s 超时还原)、多行摘要「(N 行)」标记、
+ * busy 60s 超时兜底 toast、提交成功 toast。
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { nextTick } from 'vue'
 import TestCasesApp from '../../src/pages/testcases/App.vue'
 import { TOPIC_CHALLENGE_BUSY, TOPIC_TESTRUN_RESULT, resetGlobalBridgeHook } from '../../src/bridge/cq-bridge'
 
@@ -121,15 +124,55 @@ describe('testcases page', () => {
     expect(items[0]!.input).toBe('new input')
   })
 
-  it('deletes a case from inline editor', async () => {
+  it('deletes a case only after two-step confirm click', async () => {
     items = [{ id: 't-9', input: 'a', expected: 'b', source: 'USER' }]
     const wrapper = await mountWithChallenge()
 
     await wrapper.find('.case__summary').trigger('click')
-    await wrapper.find('.btn--danger').trigger('click')
+    const del = wrapper.find('.btn--danger')
+    await del.trigger('click')
     await flushPromises()
+    // 首点只进入确认态,不删
+    expect(deleted).toEqual([])
+    expect(del.text()).toBe('确认删除？')
 
+    await del.trigger('click')
+    await flushPromises()
     expect(deleted).toEqual(['t-9'])
+  })
+
+  it('restores delete button text after 5s confirm timeout', async () => {
+    // 只 fake setTimeout/ clearTimeout:flushPromises 走真实 setImmediate 不被冻结
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      items = [{ id: 't-9', input: 'a', expected: 'b', source: 'USER' }]
+      const wrapper = await mountWithChallenge()
+      await wrapper.find('.case__summary').trigger('click')
+      const del = wrapper.find('.btn--danger')
+      await del.trigger('click')
+      expect(del.text()).toBe('确认删除？')
+
+      vi.advanceTimersByTime(5000)
+      await nextTick()
+      expect(del.text()).toBe('删除')
+      expect(deleted).toEqual([])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('marks multiline case summaries with line count', async () => {
+    items = [
+      { id: 't-1', input: '[2,7,11,15]\n9', expected: '[0,1]', source: 'PLATFORM' },
+      { id: 't-2', input: '1 2 3', expected: 'a\nb\nc', source: 'USER' },
+    ]
+    const wrapper = await mountWithChallenge()
+
+    const rows = wrapper.findAll('.case__summary')
+    expect(rows[0]!.find('.case__input').text()).toBe('[2,7,11,15]（2 行）')
+    expect(rows[0]!.find('.case__expected').text()).toBe('[0,1]')
+    expect(rows[1]!.find('.case__input').text()).toBe('1 2 3')
+    expect(rows[1]!.find('.case__expected').text()).toBe('a（3 行）')
   })
 
   it('shows placeholder before first cloud test result', async () => {
@@ -256,6 +299,12 @@ describe('testcases page', () => {
 
     const buttons = wrapper.findAll('.toolbar .btn')
     expect(buttons.map((b) => b.text())).toEqual(['提交测试', '全示例测试', '提交'])
+    // 2.5.0:三钮图标与 title 语义区分(测试类=run,提交=upload)
+    expect(wrapper.findAll('.toolbar .cq-icon--run')).toHaveLength(2)
+    expect(wrapper.find('.toolbar .cq-icon--upload').exists()).toBe(true)
+    expect(buttons[0]!.attributes('title')).toBe('用当前用例跑云端测试')
+    expect(buttons[1]!.attributes('title')).toBe('用题面全部示例跑云端测试')
+    expect(buttons[2]!.attributes('title')).toBe('提交到平台评测')
 
     await buttons[0]!.trigger('click')
     await buttons[1]!.trigger('click')
@@ -291,6 +340,57 @@ describe('testcases page', () => {
     await flushPromises()
     expect(buttons[0]!.text()).toBe('提交测试')
     expect(buttons[1]!.attributes('disabled')).toBeUndefined()
+  })
+
+  it('shows submitted toast when submit busy ends via bridge push', async () => {
+    const wrapper = await mountWithChallenge()
+    const busy = (running: boolean): void => {
+      window.__cqBridge?.emit(
+        JSON.stringify({
+          topic: TOPIC_CHALLENGE_BUSY,
+          payload: JSON.stringify({ kind: 'submit', challengeId: 'c-1', running }),
+        }),
+      )
+    }
+
+    busy(true)
+    await flushPromises()
+    expect(wrapper.findAll('.toolbar .btn')[2]!.text()).toBe('提交中…')
+
+    // busy true→false 终态推送 = 提交成功信号 → toast
+    busy(false)
+    await flushPromises()
+    const toast = wrapper.find('.toast')
+    expect(toast.text()).toBe('已提交，结果将出现在提交记录')
+    expect(toast.classes()).toContain('toast--ok')
+  })
+
+  it('auto-resets busy buttons with timeout toast when result push is lost', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const wrapper = await mountWithChallenge()
+      window.__cqBridge?.emit(
+        JSON.stringify({
+          topic: TOPIC_CHALLENGE_BUSY,
+          payload: JSON.stringify({ kind: 'test', challengeId: 'c-1', running: true }),
+        }),
+      )
+      await flushPromises()
+      const run = wrapper.findAll('.toolbar .btn')[0]!
+      expect(run.text()).toBe('测试中…')
+      expect(run.attributes('disabled')).toBeDefined()
+
+      // 60s 无 testrun:result / busy 终态推送:自动复位 + 超时 toast
+      vi.advanceTimersByTime(60_000)
+      await nextTick()
+      expect(run.text()).toBe('提交测试')
+      expect(run.attributes('disabled')).toBeUndefined()
+      const toast = wrapper.find('.toast')
+      expect(toast.text()).toBe('等待云端结果超时，请稍后刷新')
+      expect(toast.classes()).toContain('toast--error')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('disables action buttons when no challenge is selected', async () => {

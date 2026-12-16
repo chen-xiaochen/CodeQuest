@@ -5,9 +5,9 @@
  * `GET /api/review/today` 三分组渲染(已过期 → 今日 → 未来;过期组红色系,
  * 行带「已过期」标记);行点击经 `nav:openProblem` 开右窗题面(payload 需
  * platformId+remoteId,联查缺失的行禁点);今日/过期行「标记完成」→ POST
- * complete → 整面板刷新;间隔配置逗号分隔输入 → PUT /api/review/config
- * (非法由后端 400 判定,消息原样提示)。today 组条数经 `count-change` 上抛,
- * 题库页 tab 徽标同步。
+ * complete → 整面板刷新;间隔配置逗号分隔输入 → 前端先校验(逗号分隔正
+ * 整数严格升序,非法直接提示不发请求)→ PUT /api/review/config(后端 400
+ * 仅兜底)。today 组条数经 `count-change` 上抛,题库页 tab 徽标同步。
  */
 import { computed, onMounted, ref } from 'vue'
 import { TOPIC_NAV_OPEN_PROBLEM, cqBridge } from '../../bridge/cq-bridge'
@@ -87,16 +87,30 @@ async function handleComplete(row: ReviewRow): Promise<void> {
   }
 }
 
-/** 保存间隔:逗号分隔解析为数字数组,合法性(正整数严格升序)由后端 400 判定。 */
+/**
+ * 解析间隔输入为正整数严格升序数组;非法(空段/零负数/非整数/非升序)返回
+ * null,前端先拦截不发请求(后端 400 校验仅兜底)。
+ */
+function parseIntervals(text: string): number[] | null {
+  const parts = text.split(',').map((part) => part.trim())
+  if (parts.some((part) => part === '')) return null
+  const intervals = parts.map(Number)
+  if (intervals.some((value) => !Number.isInteger(value) || value <= 0)) return null
+  if (intervals.some((value, index) => index > 0 && value <= intervals[index - 1])) return null
+  return intervals
+}
+
+/** 保存间隔:前端校验(逗号分隔正整数严格升序)拦截后才发 PUT。 */
 async function handleSaveConfig(): Promise<void> {
   if (configSaving.value) return
-  configSaving.value = true
   configNotice.value = ''
   configError.value = ''
-  const intervals = intervalsText.value
-    .split(',')
-    .map((part) => Number(part.trim()))
-    .filter((value) => Number.isFinite(value))
+  const intervals = parseIntervals(intervalsText.value)
+  if (intervals === null) {
+    configError.value = '间隔需为逗号分隔的正整数升序,如 1,4,7'
+    return
+  }
+  configSaving.value = true
   try {
     const result = await updateReviewConfig(intervals)
     intervalsText.value = result.intervals.join(',')
@@ -199,16 +213,19 @@ onMounted(() => {
     <!-- 间隔配置(写 settings_kv,经 REST) -->
     <section class="review-config" aria-label="复习间隔配置">
       <div class="review-config__row">
-        <label class="review-config__label" for="review-intervals">
-          间隔(天,逗号分隔,正整数升序)
-        </label>
+        <label class="review-config__label" for="review-intervals">间隔(天)</label>
         <input
           id="review-intervals"
           v-model="intervalsText"
           type="text"
-          placeholder="如 1,4,7,14,28,60"
+          placeholder="逗号分隔,正整数升序,如 1,4,7,14,28,60"
         />
-        <button type="button" :disabled="configSaving" @click="handleSaveConfig">
+        <button
+          type="button"
+          class="btn btn--primary"
+          :disabled="configSaving"
+          @click="handleSaveConfig"
+        >
           {{ configSaving ? '保存中…' : '保存间隔' }}
         </button>
       </div>
@@ -339,7 +356,7 @@ onMounted(() => {
   padding: 1px 8px;
   border-radius: 999px;
   background: var(--cq-danger);
-  color: #ffffff;
+  color: var(--cq-bg);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -368,7 +385,7 @@ onMounted(() => {
 
 .review-row__done:hover:not(:disabled) {
   background: var(--cq-success);
-  color: #ffffff;
+  color: var(--cq-bg);
 }
 
 .review-row__done:disabled {
@@ -400,21 +417,6 @@ onMounted(() => {
 .review-config__row input {
   flex: 1;
   min-width: 160px;
-}
-
-.review-config__row button {
-  padding: 5px 14px;
-  border: 1px solid var(--cq-border);
-  border-radius: 6px;
-  background: var(--cq-accent);
-  border-color: var(--cq-accent);
-  color: var(--cq-accent-fg);
-  cursor: pointer;
-}
-
-.review-config__row button:disabled {
-  opacity: 0.55;
-  cursor: default;
 }
 
 .review-config__msg {

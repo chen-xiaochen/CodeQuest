@@ -129,20 +129,20 @@ describe('problem-view favorite star (WP73)', () => {
 
     // 初始:中性空心,无记忆
     const star = wrapper.find('.statement-header__fav')
-    expect(star.text()).toBe('☆')
+    expect(star.find('.cq-icon--starOutline').exists()).toBe(true)
     expect(star.attributes('aria-pressed')).toBe('false')
     expect(localStorage.getItem('cq-fav-leetcode-two-sum')).toBeNull()
 
     // 点击:请求挂起期间即已切换(乐观),POST 体为 {platformId, questionId, add}
     await star.trigger('click')
     await flushPromises()
-    expect(star.text()).toBe('★')
+    expect(star.find('.cq-icon--star').exists()).toBe(true)
     expect(star.attributes('aria-pressed')).toBe('true')
 
     releaseToggle!()
     await flushPromises()
     // 成功:保持实心 + 写本地记忆
-    expect(star.text()).toBe('★')
+    expect(star.find('.cq-icon--star').exists()).toBe(true)
     expect(localStorage.getItem('cq-fav-leetcode-two-sum')).toBe('1')
     const toggle = requests.find((r) => r.url === '/api/favorite/toggle')
     expect(toggle?.method).toBe('POST')
@@ -160,7 +160,7 @@ describe('problem-view favorite star (WP73)', () => {
     await star.trigger('click')
     await flushPromises()
 
-    expect(star.text()).toBe('☆')
+    expect(star.find('.cq-icon--starOutline').exists()).toBe(true)
     expect(wrapper.find('[role="alert"]').text()).toContain('站方拒绝')
     expect(localStorage.getItem('cq-fav-leetcode-two-sum')).toBeNull()
   })
@@ -176,7 +176,7 @@ describe('problem-view favorite star (WP73)', () => {
     await star.trigger('click')
     await flushPromises()
 
-    expect(star.text()).toBe('☆')
+    expect(star.find('.cq-icon--starOutline').exists()).toBe(true)
     expect(wrapper.find('[role="alert"]').text()).toContain('请先登录')
   })
 
@@ -187,14 +187,14 @@ describe('problem-view favorite star (WP73)', () => {
     await flushPromises()
 
     const star = wrapper.find('.statement-header__fav')
-    expect(star.text()).toBe('★')
+    expect(star.find('.cq-icon--star').exists()).toBe(true)
     expect(star.attributes('aria-pressed')).toBe('true')
 
     await star.trigger('click')
     await flushPromises()
 
     // 记忆态点击 = 移除:add:false,记忆清除,回到空心
-    expect(star.text()).toBe('☆')
+    expect(star.find('.cq-icon--starOutline').exists()).toBe(true)
     expect(localStorage.getItem('cq-fav-leetcode-two-sum')).toBeNull()
     const toggle = requests.find((r) => r.url === '/api/favorite/toggle')
     expect(JSON.parse(String(toggle?.body))).toEqual({ platformId: 'leetcode', questionId: '1', add: false })

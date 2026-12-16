@@ -4,6 +4,7 @@
  * 本组件仅交付本体,由 WP78 挂载进题库页。
  */
 import { ref } from 'vue'
+import CqIcon from './CqIcon.vue'
 
 /** 关闭记忆键('1'=已关闭不再显示);读写 try/catch 同 App.vue 既有惯例。 */
 const STORAGE_KEY = 'cq-problems-onboarded'
@@ -31,7 +32,7 @@ function dismiss(): void {
 <template>
   <p v-if="visible" class="onboarding">
     <span class="onboarding__text">浏览无需登录 · 点题目看题面 · 一键开刷生成工作区 · 提交时再登录</span>
-    <button type="button" class="onboarding__close" aria-label="关闭引导" @click="dismiss">✕</button>
+    <button type="button" class="onboarding__close" aria-label="关闭引导" @click="dismiss"><CqIcon name="close" /></button>
   </p>
 </template>
 
@@ -45,7 +46,7 @@ function dismiss(): void {
   border: 1px solid var(--cq-accent);
   border-radius: 8px;
   background: var(--cq-accent-soft);
-  color: var(--cq-accent);
+  color: var(--cq-fg);
   font-size: 12px;
 }
 

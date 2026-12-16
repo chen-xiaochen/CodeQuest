@@ -98,10 +98,11 @@ describe('problem-view timer (WP65)', () => {
     const wrapper = mount(ProblemViewApp)
     await flushPromises()
 
-    // 题面数据到达即起表:角标出现,从 00:00 起跳
+    // 题面数据到达即起表:角标出现,从 00:00 起跳(2.5.0 起排布在 meta 行)
     const badge = wrapper.find('.statement-header__timer')
     expect(badge.exists()).toBe(true)
     expect(badge.text()).toBe('00:00')
+    expect(wrapper.find('.statement-header__meta').find('.statement-header__timer').exists()).toBe(true)
 
     await wait(1100)
     expect(badge.text()).not.toBe('00:00')
@@ -138,14 +139,14 @@ describe('problem-view timer (WP65)', () => {
     await flushPromises()
 
     // 停表定格 + toast「本题耗时」
-    expect(wrapper.find('.timer-toast').text()).toBe(`本题耗时 ${frozenAt}`)
+    expect(wrapper.find('.toast').text()).toBe(`本题耗时 ${frozenAt}`)
 
     // 已停表:时钟继续走,角标定格不变;重复 AC 事件无副作用
     await wait(1100)
     expect(badge.text()).toBe(frozenAt)
     emitSubmissionUpdated(acceptedPayload())
     await flushPromises()
-    expect(wrapper.find('.timer-toast').text()).toBe(`本题耗时 ${frozenAt}`)
+    expect(wrapper.find('.toast').text()).toBe(`本题耗时 ${frozenAt}`)
   })
 
   it('ignores accepted submissions for other problems', async () => {
@@ -167,7 +168,7 @@ describe('problem-view timer (WP65)', () => {
     await flushPromises()
 
     // 不匹配当前题:不停表、无 toast,角标照常计时
-    expect(wrapper.find('.timer-toast').exists()).toBe(false)
+    expect(wrapper.find('.toast').exists()).toBe(false)
     expect(wrapper.find('.statement-header__timer').exists()).toBe(true)
   })
 
@@ -189,7 +190,7 @@ describe('problem-view timer (WP65)', () => {
     emitSubmissionUpdated(acceptedPayload({ verdict: { type: 'Pending' } }))
     await flushPromises()
 
-    expect(wrapper.find('.timer-toast').exists()).toBe(false)
+    expect(wrapper.find('.toast').exists()).toBe(false)
     expect(wrapper.find('.statement-header__timer').exists()).toBe(true)
   })
 
@@ -216,7 +217,7 @@ describe('problem-view timer (WP65)', () => {
     // 关:AC 命中也不起表/不停表(未起表,无 toast)
     emitSubmissionUpdated(acceptedPayload())
     await flushPromises()
-    expect(wrapper.find('.timer-toast').exists()).toBe(false)
+    expect(wrapper.find('.toast').exists()).toBe(false)
   })
 
   it('toggles the timer by clicking the badge and persists the flag', async () => {

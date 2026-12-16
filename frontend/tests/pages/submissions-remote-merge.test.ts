@@ -2,12 +2,13 @@
  * 站内历史混合展示(1.9.x):本地提交 + remote_submission 合并行——
  * 提交时间倒序合并/同键本地优先(站内重复行不显示)/「站内」来源徽标/
  * 站内行轻量展开(字段+外链,无 Code 态)/challengeId 定向视图纯本地不发站内请求/
- * 站内源失败静默降级纯本地。
+ * 站内源失败静默降级纯本地。UX 修缮:crash 徽标档断言/「查看题面」经桥
+ * nav:openProblem 回题面(刷题流闭环)。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import SubmissionsApp from '../../src/pages/submissions/App.vue'
-import { resetGlobalBridgeHook } from '../../src/bridge/cq-bridge'
+import { TOPIC_NAV_OPEN_PROBLEM, resetGlobalBridgeHook } from '../../src/bridge/cq-bridge'
 
 type FetchHandler = (url: string) => { status: number; body: unknown } | undefined
 
@@ -165,6 +166,45 @@ describe('submissions remote merge', () => {
 
     expect(fetchCalls.some((url) => url.includes('/api/submissions/remote'))).toBe(false)
     expect(wrapper.findAll('.submissions tbody tr').length).toBe(0)
+  })
+
+  it('maps runtime and compile errors to the crash badge tone', async () => {
+    mockBoth([], [
+      remoteItem('r-1', { statusDisplay: 'Runtime Error' }),
+      remoteItem('r-2', { statusDisplay: 'Compile Error' }),
+    ])
+    const wrapper = mount(SubmissionsApp)
+    await flushPromises()
+
+    const badges = wrapper.findAll('.verdict-badge--crash')
+    expect(badges).toHaveLength(2)
+    expect(badges[0].text()).toBe('运行时错误')
+    expect(badges[1].text()).toBe('编译错误')
+  })
+
+  it('sends nav:openProblem when 查看题面 is clicked on a remote row', async () => {
+    const cqSend = vi.fn()
+    window.cqSend = cqSend
+    mockBoth([], [remoteItem('r-9')])
+
+    const wrapper = mount(SubmissionsApp)
+    await flushPromises()
+
+    // 刷题流闭环:站内行带行首 caret + 「查看题面」链接
+    const row = wrapper.find('.submissions__row--remote')
+    expect(row.find('.cq-icon--caret').exists()).toBe(true)
+    const open = row.find('.submissions__open-problem')
+    expect(open.text()).toBe('查看题面')
+    await open.trigger('click')
+
+    expect(cqSend.mock.calls).toHaveLength(1)
+    expect(JSON.parse(String(cqSend.mock.calls[0]))).toEqual({
+      topic: TOPIC_NAV_OPEN_PROBLEM,
+      payload: JSON.stringify({ platformId: 'leetcodecn', remoteId: 'r-9' }),
+    })
+    // .stop:链接点击不触发该行展开切换
+    expect(row.attributes('aria-expanded')).toBe('false')
+    expect(wrapper.find('.detail--remote').exists()).toBe(false)
   })
 
   it('degrades silently to local-only view when remote source fails', async () => {

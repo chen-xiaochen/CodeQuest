@@ -4,6 +4,7 @@
  * WP36:行点击详情面板——三件套/extras/message/viewUrl/展开互斥/缓存/错误态/加载态。
  * WP40:详情面板 Details/Code 切换——Code 态高亮代码块/空快照降级/tab 按行独立/
  * 未知语言纯文本降级/复制按钮。
+ * UX 修缮:crash 徽标档断言/复制失败行内提示/就绪轮询超时按钮复位+提示/行 caret。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -40,6 +41,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   delete window.cqSend
   window.__cqBridge = undefined
@@ -126,6 +128,48 @@ describe('submissions page', () => {
     busy(false)
     await flushPromises()
     expect(wrapper.find('.actions .btn:last-child').attributes('disabled')).toBeUndefined()
+  })
+
+  it('resets buttons and surfaces an error when the bridge readiness poll times out', async () => {
+    window.history.replaceState({}, '', '/submissions/?challengeId=c-1')
+    mockListPage([submissionItem('s-1')])
+    const wrapper = mount(SubmissionsApp)
+    await flushPromises()
+
+    // cqSend 未注入 → 点击后进入就绪轮询(fake timers 接管后续 setTimeout)
+    vi.useFakeTimers()
+    const buttons = wrapper.findAll('.actions .btn')
+    await buttons[1]!.trigger('click') // 提交
+    await buttons[0]!.trigger('click') // 测试
+
+    // 轮询期间(5s 内)静默等待,不提前报错
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(wrapper.find('.state--error').exists()).toBe(false)
+
+    // 5s 仍未就绪:顶部错误提示 + 两键复位可再点
+    await vi.advanceTimersByTimeAsync(4200)
+    const alert = wrapper.find('.state--error')
+    expect(alert.exists()).toBe(true)
+    expect(alert.text()).toContain('IDE 连接未就绪，请重试')
+    expect(wrapper.findAll('.actions .btn')[0]!.attributes('disabled')).toBeUndefined()
+    expect(wrapper.findAll('.actions .btn')[1]!.attributes('disabled')).toBeUndefined()
+    vi.useRealTimers()
+  })
+
+  it('renders runtime/compile error verdicts with the crash badge and a row caret', async () => {
+    mockListPage([
+      submissionItem('s-1', { verdict: { type: 'RuntimeError' } }),
+      submissionItem('s-2', { verdict: { type: 'CompileError' } }),
+    ])
+    const wrapper = mount(SubmissionsApp)
+    await flushPromises()
+
+    const badges = wrapper.findAll('.verdict-badge--crash')
+    expect(badges).toHaveLength(2)
+    expect(badges[0]!.text()).toBe('运行时错误')
+    expect(badges[1]!.text()).toBe('编译错误')
+    // 行展开指示:题目列首 caret 图标
+    expect(wrapper.find('.submissions__row .cq-icon--caret').exists()).toBe(true)
   })
   it('renders rows with problem, language, verdict badge, time, memory and timestamp', async () => {
     mockListPage([
@@ -559,6 +603,31 @@ describe('submissions detail panel code view (WP40)', () => {
 
     expect(writeText).toHaveBeenCalledWith(KOTLIN_SNIPPET)
     expect(wrapper.find('.detail__copy').text()).toBe('已复制')
+  })
+
+  it('shows a copy failure hint when the clipboard write is rejected', async () => {
+    mockListAndDetail([{ id: 's-1', overrides: { code: KOTLIN_SNIPPET } }])
+    const writeText = vi.fn().mockRejectedValue(new Error('denied'))
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    })
+
+    const wrapper = mount(SubmissionsApp)
+    await flushPromises()
+
+    await wrapper.find('.submissions__row').trigger('click')
+    await flushPromises()
+    await codeTabButton(wrapper).trigger('click')
+
+    await wrapper.find('.detail__copy').trigger('click')
+    await flushPromises()
+
+    // 失败不再静默:按钮行内变「复制失败」并带危险色
+    expect(writeText).toHaveBeenCalledWith(KOTLIN_SNIPPET)
+    const copy = wrapper.find('.detail__copy')
+    expect(copy.text()).toBe('复制失败')
+    expect(copy.classes()).toContain('detail__copy--failed')
   })
 
   it('drops a late load-more page when a bridge push reloads the list meanwhile', async () => {

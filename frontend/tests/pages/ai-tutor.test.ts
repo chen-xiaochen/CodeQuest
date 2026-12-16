@@ -108,13 +108,20 @@ describe('ai-tutor page', () => {
     await flushPromises()
 
     expect(wrapper.findAll('.tutor-layer').length).toBe(8)
-    expect(wrapper.text()).toContain('已解锁 0/8 层') // 生成完默认全收起
+    // 2.5.0:生成完成第 1 层自动展开并计入解锁(1/8 起步)
+    expect(wrapper.text()).toContain('已解锁 1/8 层')
+    expect((wrapper.findAll('.tutor-layer')[0].element as HTMLDetailsElement).open).toBe(true)
+    expect((wrapper.findAll('.tutor-layer')[1].element as HTMLDetailsElement).open).toBe(false)
+    // 完成 toast「已生成 N 层提示」
+    expect(wrapper.text()).toContain('已生成 8 层提示')
     const cached = JSON.parse(localStorage.getItem('cq-ai-tutor-layers:leetcode:two-sum') ?? '{}') as {
       layers: unknown[]
       testCases: unknown[]
     }
     expect(cached.layers).toHaveLength(8)
     expect(cached.testCases).toHaveLength(2)
+    // 自动展开第 1 层已持久化进解锁缓存
+    expect(JSON.parse(localStorage.getItem('cq-ai-tutor-unlocked:leetcode:two-sum') ?? '[]')).toEqual([1])
 
     // 特殊用例自动导入:桥消息 + 回推成功提示
     const importMsg = sentMessages.find((m) => m.topic === 'ai:importTestCases')
@@ -143,6 +150,35 @@ describe('ai-tutor page', () => {
     expect(sentMessages.filter((m) => m.topic === 'ai:importTestCases')).toHaveLength(0) // 恢复不重导入
   })
 
+  it('auto-expands the first layer when unlocked cache is missing but layers cached', async () => {
+    // 题面页生成后首次进 AI 页:unlocked 缓存缺失 → 自动展开+计入第 1 层
+    localStorage.setItem(
+      'cq-ai-tutor-layers:leetcode:two-sum',
+      JSON.stringify({ layers: LAYERS_BODY.layers, testCases: LAYERS_BODY.testCases }),
+    )
+    stubFetch(true)
+    const wrapper = mountTutor()
+    await flushPromises()
+
+    expect(wrapper.findAll('.tutor-layer').length).toBe(8)
+    expect(wrapper.text()).toContain('已解锁 1/8 层')
+    expect((wrapper.findAll('.tutor-layer')[0].element as HTMLDetailsElement).open).toBe(true)
+    expect((wrapper.findAll('.tutor-layer')[1].element as HTMLDetailsElement).open).toBe(false)
+    expect(JSON.parse(localStorage.getItem('cq-ai-tutor-unlocked:leetcode:two-sum') ?? '[]')).toEqual([1])
+    expect(sentMessages.filter((m) => m.topic === 'ai:importTestCases')).toHaveLength(0) // 恢复不重导入
+  })
+
+  it('restores strictly when unlocked cache exists as an empty array (no auto-expand)', async () => {
+    localStorage.setItem('cq-ai-tutor-layers:leetcode:two-sum', JSON.stringify({ layers: LAYERS_BODY.layers }))
+    localStorage.setItem('cq-ai-tutor-unlocked:leetcode:two-sum', JSON.stringify([]))
+    stubFetch(true)
+    const wrapper = mountTutor()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('已解锁 0/8 层') // 空数组 = 缓存存在,严格按缓存恢复
+    expect((wrapper.findAll('.tutor-layer')[0].element as HTMLDetailsElement).open).toBe(false)
+  })
+
   it('counts unlocked layers on details toggle and persists', async () => {
     stubFetch(true)
     const wrapper = mountTutor()
@@ -151,23 +187,41 @@ describe('ai-tutor page', () => {
     await wrapper.find('.tutor-btn').trigger('click')
     await flushPromises()
 
-    // 点开第 1 层 → 计入解锁徽标(jsdom 不自动翻 open,手动置属性再触发 toggle)
-    const first = wrapper.find('.tutor-layer')
-    ;(first.element as HTMLDetailsElement).open = true
-    await first.trigger('toggle')
+    // 第 1 层生成完已自动展开计入(1/8 起步);点开第 2 层 → 2/8 并持久化
+    expect(wrapper.text()).toContain('已解锁 1/8 层')
+    const second = wrapper.findAll('.tutor-layer')[1]
+    ;(second.element as HTMLDetailsElement).open = true
+    await second.trigger('toggle')
     await flushPromises()
 
-    expect(wrapper.text()).toContain('已解锁 1/8 层')
-    expect(localStorage.getItem('cq-ai-tutor-unlocked:leetcode:two-sum')).toContain('1')
+    expect(wrapper.text()).toContain('已解锁 2/8 层')
+    expect(localStorage.getItem('cq-ai-tutor-unlocked:leetcode:two-sum')).toContain('2')
   })
 
-  it('regenerate clears layers cache and unlocked progress', async () => {
+  it('regenerate is one-click: 8 layers return with no intermediate empty state, guarded while pending', async () => {
+    // /api/ai/hints 挂在门闩上,先观察 pending 期行为再放行
+    let releaseHints: (() => void) | null = null
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL | Request) => {
+        const url = String(input)
+        if (url.includes('/api/ai/config')) {
+          return new Response(JSON.stringify(CONFIGURED_BODY), { status: 200 })
+        }
+        if (url.includes('/api/ai/hints')) {
+          await new Promise<void>((resolve) => {
+            releaseHints = resolve
+          })
+          return new Response(JSON.stringify(LAYERS_BODY), { status: 200 })
+        }
+        return new Response(JSON.stringify({}), { status: 404 })
+      }),
+    )
     localStorage.setItem(
       'cq-ai-tutor-layers:leetcode:two-sum',
       JSON.stringify({ layers: LAYERS_BODY.layers, testCases: LAYERS_BODY.testCases }),
     )
     localStorage.setItem('cq-ai-tutor-unlocked:leetcode:two-sum', JSON.stringify([1, 2, 3]))
-    stubFetch(true)
     const wrapper = mountTutor()
     await flushPromises()
 
@@ -176,10 +230,23 @@ describe('ai-tutor page', () => {
     await wrapper.find('.tutor-btn--ghost').trigger('click')
     await flushPromises()
 
-    expect(wrapper.find('.tutor-layer').exists()).toBe(false)
-    expect(wrapper.text()).toContain('生成全部提示（8 层）')
+    // pending 期:按钮禁用防重入、页头徽标换「AI 生成中…」、旧 8 层保持显示(无中间空态)
+    const regenBtn = wrapper.find('.tutor-btn--ghost')
+    expect(regenBtn.attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).toContain('AI 生成中…')
+    expect(wrapper.findAll('.tutor-layer').length).toBe(8)
+    // 缓存已清(重新生成花 token,刻意为之)
     expect(localStorage.getItem('cq-ai-tutor-layers:leetcode:two-sum')).toBeNull()
     expect(localStorage.getItem('cq-ai-tutor-unlocked:leetcode:two-sum')).toBeNull()
+
+    releaseHints!()
+    await flushPromises()
+
+    // 完成:8 层直接回来,解锁进度重置 1/8 + 完成 toast,按钮恢复可点
+    expect(wrapper.findAll('.tutor-layer').length).toBe(8)
+    expect(wrapper.text()).toContain('已解锁 1/8 层')
+    expect(wrapper.text()).toContain('已生成 8 层提示')
+    expect(wrapper.find('.tutor-btn--ghost').attributes('disabled')).toBeUndefined()
   })
 
   it('code review sends bridge request and renders four sections on result', async () => {
@@ -218,11 +285,15 @@ describe('ai-tutor page', () => {
     const reviewDetails = wrapper.findAll('.tutor-review .tutor-layer')
     expect(reviewDetails.length).toBe(4)
     expect(wrapper.text()).toContain('代码解读')
-    // 点开诊断块不计入 8 层解锁刻度
-    ;(reviewDetails[0].element as HTMLDetailsElement).open = true
-    await reviewDetails[0].trigger('toggle')
+    // 2.5.0:诊断成功首块自动展开 + 完成 toast
+    expect(reviewDetails[0].attributes('open')).toBeDefined()
+    expect(reviewDetails[1].attributes('open')).toBeUndefined()
+    expect(wrapper.text()).toContain('AI 诊断完成')
+    // 点开诊断块不计入 8 层解锁刻度(仍为生成完成的 1/8)
+    ;(reviewDetails[2].element as HTMLDetailsElement).open = true
+    await reviewDetails[2].trigger('toggle')
     await flushPromises()
-    expect(wrapper.text()).toContain('已解锁 0/8 层')
+    expect(wrapper.text()).toContain('已解锁 1/8 层')
   })
 
   it('code review shows guidance error when not started coding', async () => {

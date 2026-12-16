@@ -27,6 +27,7 @@
  */
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import AppShell from '../../components/AppShell.vue'
+import CqIcon from '../../components/CqIcon.vue'
 import SolutionsReader from './SolutionsReader.vue'
 import { TOPIC_AUTH_LOGIN, TOPIC_AUTH_LOGIN_RESULT, TOPIC_AI_TUTOR_OPEN, TOPIC_CHALLENGE_CREATE, TOPIC_CHALLENGE_CREATE_RESULT, TOPIC_SUBMISSION_UPDATED, TOPIC_WEBVIEW_ZOOM, cqBridge } from '../../bridge/cq-bridge'
 import {
@@ -47,6 +48,12 @@ import { formatEpochDay } from '../../lib/epochDay'
 import { createProblemTimer, formatDuration, isAcceptedForProblem, isTimerEnabled, setTimerEnabled } from '../../lib/problemTimer'
 import { renderStatement } from '../../lib/statement'
 import { isLeetCodeFamily } from '../problems/platformGate'
+import {
+  generateAndCache,
+  layersCacheKey,
+  readJsonCache,
+  type LayersCache,
+} from '../ai-tutor/generate'
 
 const detail = ref<ProblemDetail | null>(null)
 const loading = ref(false)
@@ -85,6 +92,18 @@ function handleLoginResult(payload: unknown): void {
 /** 一键开刷(1.0.x):题面数据全量自动带入,Kotlin 侧选语言→创建/复用工作区并打开编辑器。 */
 const startPending = ref(false)
 const startMsg = ref('')
+/** 开刷成功 toast(4s 自动消失,同 timerNotice 模式——原成功分支完全无感)。 */
+const startNotice = ref('')
+let startNoticeTimeout: ReturnType<typeof setTimeout> | null = null
+
+function showStartNotice(message: string): void {
+  startNotice.value = message
+  if (startNoticeTimeout !== null) clearTimeout(startNoticeTimeout)
+  startNoticeTimeout = setTimeout(() => {
+    startNotice.value = ''
+    startNoticeTimeout = null
+  }, 4000)
+}
 
 function startCoding(): void {
   const current = detail.value
@@ -100,11 +119,16 @@ function startCoding(): void {
   })
 }
 
-/** 开刷结果:失败在按钮旁提示;成功无感(编辑器已打开)。 */
+/** 开刷结果:失败 → header 下错误行;成功 → toast「已打开工作区,去编辑器开写」。 */
 function handleCreateResult(payload: unknown): void {
   const result = payload as { ok?: boolean; error?: string }
   startPending.value = false
-  startMsg.value = result?.ok ? '' : result?.error || '创建失败'
+  if (result?.ok) {
+    startMsg.value = ''
+    showStartNotice('已打开工作区，去编辑器开写')
+  } else {
+    startMsg.value = result?.error || '创建失败'
+  }
 }
 
 /** WP64:加入复习(1.7.0 F3)。 */
@@ -311,9 +335,55 @@ function zoomReset(): void {
   cqBridge().send(TOPIC_WEBVIEW_ZOOM, { level: 0 })
 }
 
-/** 2.3.0:跳转右窗「AI 伴学」tab(独立板块,定向当前题)。 */
-function openAiTutor(): void {
-  cqBridge().send(TOPIC_AI_TUTOR_OPEN, { platform, remoteId })
+/**
+ * 2.5.0:AI 伴学就地生成入口——三态状态机(idle → generating → ready),点击不跳转。
+ * idle 点按 → 按钮进 loading「AI 分析中…」后台生成 8 层并缓存(./ai-tutor/generate
+ * 共享通道);完成 toast「AI 伴学已就绪」;ready 态再点才发 ai:tutor:open 跳转查看。
+ * 失败复位 idle 可重试;挂载与收到题面数据时读缓存,该题已有 layers 缓存直接 ready。
+ */
+type AiEntryState = 'idle' | 'generating' | 'ready'
+const aiEntryState = ref<AiEntryState>('idle')
+const aiEntryLabel = computed(() =>
+  aiEntryState.value === 'generating' ? 'AI 分析中…' : aiEntryState.value === 'ready' ? '查看 AI 伴学' : 'AI 伴学',
+)
+/** 完成/失败 toast(4s 自动消失,模式同 timerNotice)。 */
+const aiNotice = ref('')
+const aiNoticeIsError = ref(false)
+let aiNoticeTimeout: ReturnType<typeof setTimeout> | null = null
+
+function aiToast(text: string, isError = false): void {
+  aiNotice.value = text
+  aiNoticeIsError.value = isError
+  if (aiNoticeTimeout !== null) clearTimeout(aiNoticeTimeout)
+  aiNoticeTimeout = setTimeout(() => {
+    aiNotice.value = ''
+    aiNoticeTimeout = null
+  }, 4000)
+}
+
+/** 挂载与收到题面数据时读 localStorage:该题已有 layers 缓存 → 直接就绪态。 */
+function syncAiEntryState(): void {
+  if (aiEntryState.value === 'generating') return
+  if (readJsonCache<LayersCache>(layersCacheKey(platform, remoteId))?.layers?.length) {
+    aiEntryState.value = 'ready'
+  }
+}
+
+async function handleAiTutorClick(): Promise<void> {
+  if (aiEntryState.value === 'ready') {
+    cqBridge().send(TOPIC_AI_TUTOR_OPEN, { platform, remoteId })
+    return
+  }
+  if (aiEntryState.value === 'generating') return
+  aiEntryState.value = 'generating'
+  try {
+    await generateAndCache(platform, remoteId)
+    aiEntryState.value = 'ready'
+    aiToast('AI 伴学已就绪')
+  } catch (cause) {
+    aiEntryState.value = 'idle'
+    aiToast(describeError(cause), true)
+  }
 }
 
 const renderedHtml = computed(() => {
@@ -330,6 +400,8 @@ async function load(): Promise<void> {
     detail.value = await fetchProblemDetail(platform, remoteId)
     // WP65:收到题面数据即重置起表(失败态不起表,重试成功再起)
     startTimer()
+    // 2.5.0:题面就绪即对表 AI 缓存态(已有生成缓存直接可查看)
+    syncAiEntryState()
   } catch (cause) {
     error.value = describeError(cause)
     errorCode.value = cause instanceof ApiError ? cause.code : ''
@@ -376,6 +448,8 @@ async function injectCustomCss(): Promise<void> {
 }
 
 onMounted(() => {
+  // 2.5.0:挂载即读 AI 缓存态(该题已生成过则按钮直接「查看 AI 伴学」)
+  syncAiEntryState()
   void load()
   void loadSolutions()
   void injectCustomCss()
@@ -398,6 +472,14 @@ onUnmounted(() => {
   detachSubmissionUpdated?.()
   detachSubmissionUpdated = null
   stopTimer()
+  if (startNoticeTimeout !== null) {
+    clearTimeout(startNoticeTimeout)
+    startNoticeTimeout = null
+  }
+  if (aiNoticeTimeout !== null) {
+    clearTimeout(aiNoticeTimeout)
+    aiNoticeTimeout = null
+  }
   customStyleEl?.remove()
   customStyleEl = null
 })
@@ -414,7 +496,7 @@ onUnmounted(() => {
         aria-label="缩小"
         @click="zoomBy(-1)"
       >
-        −
+        <CqIcon name="minus" />
       </button>
       <button
         type="button"
@@ -432,7 +514,7 @@ onUnmounted(() => {
         aria-label="放大"
         @click="zoomBy(1)"
       >
-        +
+        <CqIcon name="plus" />
       </button>
     </div>
 
@@ -458,17 +540,18 @@ onUnmounted(() => {
 
     <template v-else-if="detail">
       <header class="statement-header">
-        <h2 class="statement-header__title">
-          <span class="statement-header__remote">{{ detail.remoteId }}</span>
-          {{ detail.title }}
-        </h2>
-        <p class="statement-header__meta">
+        <!-- meta 行:题号/标题 + 难度徽标/来源徽标 + 计时角标(纯信息区) -->
+        <div class="statement-header__meta">
+          <h2 class="statement-header__title">
+            <span class="statement-header__remote">{{ detail.remoteId }}</span>
+            {{ detail.title }}
+          </h2>
           <span class="diff-badge" :class="difficultyClass(detail.difficulty)">{{ detail.difficulty }}</span>
           <span
             v-if="detail.source === 'cache'"
             class="statement-header__source"
             :data-source="detail.source"
-            >{{ detail.source }}</span
+            >本地缓存</span
           >
           <!-- WP65:题目计时角标(会话级;AC 停表定格,切题重置;点按切换开关) -->
           <button
@@ -482,9 +565,12 @@ onUnmounted(() => {
             :title="timerEnabled ? '本题用时(通过后定格),点击关闭计时' : '计时已关,点击开启'"
             @click="toggleTimer"
           >{{ timerEnabled ? timerText : '计时:关' }}</button>
+        </div>
+        <!-- actions 行:一键开刷(本页主操作)+ 次级动作;flex wrap 窄右窗不挤爆 -->
+        <div class="statement-header__actions">
           <button
             type="button"
-            class="statement-header__start"
+            class="btn btn--primary statement-header__start"
             :disabled="startPending"
             @click="startCoding"
           >
@@ -529,8 +615,7 @@ onUnmounted(() => {
             :aria-label="favorited ? '移出默认收藏夹' : '加入默认收藏夹'"
             :aria-pressed="favorited"
             @click="toggleFavoriteStar"
-          >{{ favorited ? '★' : '☆' }}</button>
-          <span v-if="favError" class="statement-header__start-msg" role="alert">{{ favError }}</span>
+          ><CqIcon :name="favorited ? 'star' : 'starOutline'" :size="13" /></button>
           <!-- WP73+WP79:题目提示图标钮(懒加载,点击才发请求;再点收起整个区块) -->
           <button
             v-if="supportsHints"
@@ -566,17 +651,21 @@ onUnmounted(() => {
               />
             </svg>
           </button>
-          <!-- 2.3.0:AI 伴学跳转(独立 tab 板块,经 ai:tutor:open 桥定向当前题) -->
+          <!-- 2.5.0:AI 伴学就地生成入口(三态:idle 点按后台生成→generating loading→
+               ready 完成后再点才经 ai:tutor:open 跳转右窗 AI tab;失败复位可重试) -->
           <button
             v-if="detail"
             type="button"
-            class="statement-header__icon-btn"
-            title="AI 伴学：8 层提示逐层解锁"
-            aria-label="打开 AI 伴学"
-            @click="openAiTutor"
-          >✦</button>
-          <span v-if="reviewError" class="statement-header__start-msg" role="alert">{{ reviewError }}</span>
-          <span v-if="startMsg" class="statement-header__start-msg" role="alert">{{ startMsg }}</span>
+            class="btn btn--primary statement-header__ai"
+            :disabled="aiEntryState === 'generating'"
+            :title="aiEntryState === 'ready' ? '查看已生成的 8 层提示(逐层解锁)' : '后台生成 8 层提示(约 30~60 秒),完成后可查看'"
+            :aria-label="aiEntryLabel"
+            @click="handleAiTutorClick"
+          >
+            <span v-if="aiEntryState === 'generating'" class="cq-spinner" aria-hidden="true"></span>
+            <CqIcon v-else :name="aiEntryState === 'ready' ? 'check' : 'spark'" />
+            {{ aiEntryLabel }}
+          </button>
           <a
             v-if="detail.url"
             :href="detail.url"
@@ -585,11 +674,27 @@ onUnmounted(() => {
           >
             站外打开
           </a>
-        </p>
+        </div>
       </header>
 
+      <!-- 错误提示独立行(收藏/复习/开刷三处;原 11px 挤排 header,现独立 alert 行) -->
+      <p v-if="favError" class="state state--error" role="alert">{{ favError }}</p>
+      <p v-if="reviewError" class="state state--error" role="alert">{{ reviewError }}</p>
+      <p v-if="startMsg" class="state state--error" role="alert">{{ startMsg }}</p>
+
+      <!-- 一键开刷成功 toast(工作区已打开,4s 自动消失) -->
+      <p v-if="startNotice" class="toast toast--ok" role="status">{{ startNotice }}</p>
+
       <!-- WP65:AC 停表 toast(本题耗时,4s 自动消失) -->
-      <p v-if="timerNotice" class="timer-toast" role="status">{{ timerNotice }}</p>
+      <p v-if="timerNotice" class="toast toast--ok" role="status">{{ timerNotice }}</p>
+
+      <!-- 2.5.0:AI 伴学生成完成/失败 toast(4s 自动消失) -->
+      <p
+        v-if="aiNotice"
+        class="toast"
+        :class="aiNoticeIsError ? 'toast--error' : 'toast--ok'"
+        role="status"
+      >{{ aiNotice }}</p>
 
       <!-- eslint-disable-next-line vue/no-v-html — 内容经 renderStatement 白名单清洗 -->
       <article class="statement" v-html="renderedHtml"></article>
@@ -628,8 +733,8 @@ onUnmounted(() => {
  * 绝对定位贴内容区右上角,与题号行同行,不单独占一行 */
 .zoombar {
   position: absolute;
-  top: 16px;
-  right: 16px;
+  top: 12px;
+  right: 12px;
   display: flex;
   gap: 4px;
 }
@@ -657,7 +762,7 @@ onUnmounted(() => {
 }
 
 .statement-header__title {
-  margin: 0 0 6px;
+  margin: 0;
   font-size: 17px;
   line-height: 1.4;
 }
@@ -669,18 +774,30 @@ onUnmounted(() => {
   font-family: var(--cq-mono);
 }
 
+/* meta 行:题号/标题 + 徽标 + 计时角标;wrap 让长标题/窄右窗安全换行 */
 .statement-header__meta {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
-  margin: 0;
-  font-size: 12px;
-  color: var(--cq-muted);
+}
+
+/* actions 行:一键开刷(主操作)+ 次级动作钮 + 站外链接 */
+.statement-header__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
 }
 
 .statement-header__start,
-.statement-header__meta a {
+.statement-header__actions a {
   white-space: nowrap;
+}
+
+.statement-header__actions a {
+  font-size: 12px;
 }
 
 .statement-header__source {
@@ -695,8 +812,9 @@ onUnmounted(() => {
   border-color: var(--cq-success);
 }
 
-/* WP65:题目计时角标(等宽数字,停表后绿色定格) */
+/* WP65:题目计时角标(等宽数字,停表后绿色定格;min-width 定宽消除「00:00」↔「计时:关」宽度跳变) */
 .statement-header__timer {
+  min-width: 72px;
   padding: 1px 8px;
   border: 1px solid var(--cq-border);
   border-radius: 6px;
@@ -718,24 +836,21 @@ onUnmounted(() => {
   border-color: var(--cq-success);
 }
 
-/* 1.0.x:一键开刷(题面数据自动带入,选语言即建工作区) */
-.statement-header__start {
-  padding: 1px 12px;
-  border: 1px solid var(--cq-success);
-  border-radius: 6px;
-  background: var(--cq-panel-raised);
-  color: var(--cq-success);
+/* 1.0.x:一键开刷(题面数据自动带入,选语言即建工作区)——本页主操作,
+ * 走全局 .btn/.btn--primary accent 主色(2.5.0 前为 success 绿描边);类名保留为测试/布局钩子 */
+
+/* 2.5.0:AI 伴学文字胶囊(主色钮紧凑版;三态 idle/generating/ready,generating 挂 .cq-spinner) */
+.statement-header__ai {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 10px;
+  border-radius: 999px;
   font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
+  white-space: nowrap;
 }
 
-.statement-header__start:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-
-/* WP79:次级操作图标按钮基座(review/hints 与 ★ 收藏同组——统一 26px 方框,SVG currentColor,亮/暗共用 --cq-* 变量) */
+/* WP79:次级操作图标按钮基座(review/hints/收藏同组——统一 26px 方框,SVG currentColor,亮/暗共用 --cq-* 变量) */
 .statement-header__icon-btn {
   display: inline-flex;
   align-items: center;
@@ -819,20 +934,18 @@ onUnmounted(() => {
 }
 
 .hints__summary {
-  color: var(--cq-accent);
+  color: var(--cq-fg);
   cursor: pointer;
   user-select: none;
+}
+
+.hints__summary:hover {
+  background: var(--cq-accent-soft);
 }
 
 .hints__text {
   margin: 4px 0 6px;
   color: var(--cq-fg);
-  overflow-wrap: anywhere;
-}
-
-.statement-header__start-msg {
-  font-size: 11px;
-  color: var(--cq-danger);
   overflow-wrap: anywhere;
 }
 </style>

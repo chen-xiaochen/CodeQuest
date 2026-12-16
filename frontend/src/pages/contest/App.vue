@@ -13,9 +13,13 @@
  * CF/LC 共用;题目行点击经桥 nav:openProblem 开题面——payload platformId =
  * 当前平台 tab,LC remoteId = titleSlug 与题库同源)。平台标签数据源为能力
  * 探测(/api/contests 无参),力扣 CN 接入后自动出现,无需前端改动。
+ * WP8(2.5.0):切平台加列表置灰加载态;提醒开关失败改行内提示(不整页重载);
+ * 「未开始」徽标 warning 色;「打开」带外链图标;「题目」展开钮文案固定 + caret;
+ * 竞赛标题超长省略。
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import AppShell from '../../components/AppShell.vue'
+import CqIcon from '../../components/CqIcon.vue'
 import { TOPIC_NAV_OPEN_PROBLEM, cqBridge } from '../../bridge/cq-bridge'
 import {
   describeError,
@@ -158,8 +162,14 @@ function isSubscribed(remoteId: string): boolean {
   return subscribedIds.value.has(remoteId)
 }
 
-async function toggleReminder(contest: ContestSummary, enabled: boolean | string | number): Promise<void> {
-  const on = Boolean(enabled)
+// 提醒开关行内错误(WP8:单槽——最近一次失败;5s 自动消失,不触发整页重载)
+const reminderErrorId = ref('')
+const reminderError = ref('')
+let reminderErrorTimer: ReturnType<typeof setTimeout> | null = null
+
+async function toggleReminder(contest: ContestSummary, event: Event): Promise<void> {
+  const target = event.target as HTMLInputElement
+  const on = target.checked
   try {
     if (on) {
       await subscribeContestReminder({
@@ -176,11 +186,25 @@ async function toggleReminder(contest: ContestSummary, enabled: boolean | string
       subscribedIds.value = next
     }
   } catch (cause) {
-    // 开关失败提示并整页重载,恢复服务端真值(开关视觉状态随之复位)
-    error.value = describeError(cause)
-    await loadPlatform()
+    // 行内提示(该行下方 11px 红字):开关视觉回滚服务端真值,页面其余不受牵连
+    target.checked = isSubscribed(contest.remoteId)
+    reminderErrorId.value = contest.remoteId
+    reminderError.value = describeError(cause)
+    if (reminderErrorTimer !== null) clearTimeout(reminderErrorTimer)
+    reminderErrorTimer = setTimeout(() => {
+      reminderErrorId.value = ''
+      reminderError.value = ''
+      reminderErrorTimer = null
+    }, 5000)
   }
 }
+
+onUnmounted(() => {
+  if (reminderErrorTimer !== null) {
+    clearTimeout(reminderErrorTimer)
+    reminderErrorTimer = null
+  }
+})
 
 onMounted(async () => {
   // WP50:平台清单 ⋈ 登录快照并行拉取——快照失败不门控(authKnown=false),
@@ -230,16 +254,21 @@ onMounted(async () => {
     </div>
 
     <p v-if="error" class="state state--error" role="alert">{{ error }}</p>
-    <p v-else-if="loading" class="state">正在加载竞赛…</p>
+    <p v-else-if="loading" class="state">加载中…</p>
     <p v-else-if="hasPlatform && items.length === 0" class="state">该平台暂无即将开始的竞赛。</p>
 
-    <ul v-if="items.length > 0" class="contests" aria-label="竞赛列表">
-      <li v-for="contest in items" :key="contest.remoteId" class="contests__row">
+    <ul
+      v-if="items.length > 0"
+      class="contests"
+      :class="{ 'contests--loading': loading }"
+      aria-label="竞赛列表"
+    >
+      <li v-for="contest in items" :key="contest.remoteId" class="card contests__row">
         <div class="contests__line">
           <div class="contests__main">
             <span class="contests__title">
               <span class="contests__remote">{{ contest.remoteId }}</span>
-              {{ contest.title }}
+              <span class="contests__name">{{ contest.title }}</span>
             </span>
             <span class="contests__meta">
               <span class="contests__time">{{ formatStartTime(contest.startTime) }}</span>
@@ -255,14 +284,23 @@ onMounted(async () => {
               :href="contest.url"
               target="_blank"
               rel="noopener noreferrer"
-            >打开</a>
+              title="在系统浏览器打开"
+            >
+              打开 <CqIcon name="externalLink" :size="10" />
+            </a>
             <button
               type="button"
               class="contests__detail-toggle"
               :aria-expanded="detailRemoteId === contest.remoteId"
               @click="toggleDetail(contest)"
             >
-              {{ detailRemoteId === contest.remoteId ? '收起题目' : '题目' }}
+              题目
+              <CqIcon
+                name="caret"
+                :size="10"
+                class="contests__caret"
+                :class="{ 'contests__caret--open': detailRemoteId === contest.remoteId }"
+              />
             </button>
             <label class="contests__remind-label">
               <input
@@ -270,12 +308,18 @@ onMounted(async () => {
                 type="checkbox"
                 :checked="isSubscribed(contest.remoteId)"
                 :data-remote="contest.remoteId"
-                @change="toggleReminder(contest, ($event.target as HTMLInputElement).checked)"
+                @change="toggleReminder(contest, $event)"
               />
               <span>提前 24 小时提醒</span>
             </label>
           </div>
         </div>
+        <!-- 提醒开关失败:行内红字 5s 消失(不写顶部 error 区、不整页重载) -->
+        <p
+          v-if="reminderErrorId === contest.remoteId"
+          class="contests__row-error"
+          role="alert"
+        >{{ reminderError }}</p>
         <!-- WP69:题目详情展开(CF/LC 共用;题目行点击开题面) -->
         <div v-if="detailRemoteId === contest.remoteId" class="contests__detail">
           <p v-if="detailLoading" class="contests__detail-state">正在加载题目…</p>
@@ -322,14 +366,16 @@ onMounted(async () => {
   gap: 6px;
 }
 
+/* 切平台加载中:旧列表置灰并禁点(数据到达后恢复),消除「点了没反应」感 */
+.contests--loading {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
 .contests__row {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 8px 12px;
-  border: 1px solid var(--cq-border);
-  border-radius: 8px;
-  background: var(--cq-panel);
 }
 
 /* WP69:竞赛行首行(主信息 + 操作),原 row 布局下沉到这一层 */
@@ -351,7 +397,16 @@ onMounted(async () => {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-width: 0;
   color: var(--cq-fg);
+}
+
+/* 竞赛标题超长省略(flex 链上逐层 min-width:0 才能收缩) */
+.contests__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .contests__remote {
@@ -370,7 +425,7 @@ onMounted(async () => {
 }
 
 .phase-badge--BEFORE {
-  background: var(--cq-accent);
+  background: var(--cq-warning);
 }
 
 .phase-badge--CODING {
@@ -393,8 +448,12 @@ onMounted(async () => {
   flex-shrink: 0;
 }
 
-/* WP69:「题目」展开按钮(次级操作,弱于「打开」主按钮) */
+/* WP69:「题目」展开按钮(次级操作,弱于「打开」主按钮);
+   文案固定「题目」消除宽度跳变,caret 旋转表达展开态 */
 .contests__detail-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   padding: 3px 12px;
   border: 1px solid var(--cq-border);
   border-radius: 6px;
@@ -406,6 +465,21 @@ onMounted(async () => {
 
 .contests__detail-toggle:hover {
   border-color: var(--cq-accent);
+}
+
+.contests__caret {
+  transition: transform 0.15s ease;
+}
+
+.contests__caret--open {
+  transform: rotate(180deg);
+}
+
+/* 提醒开关失败:行内 11px 红字 */
+.contests__row-error {
+  margin: 0;
+  font-size: 11px;
+  color: var(--cq-danger);
 }
 
 /* WP69:详情展开区(题目行列表;行点击开题面) */
@@ -451,7 +525,7 @@ onMounted(async () => {
   min-width: 28px;
   font-size: 11px;
   font-weight: 600;
-  color: var(--cq-accent);
+  color: var(--cq-fg);
   font-family: var(--cq-mono);
 }
 
@@ -463,6 +537,9 @@ onMounted(async () => {
 }
 
 .contests__join {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   padding: 3px 12px;
   border: 1px solid var(--cq-accent);
   border-radius: 6px;

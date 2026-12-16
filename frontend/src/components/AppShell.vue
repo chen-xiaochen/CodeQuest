@@ -30,7 +30,7 @@ defineProps<{
 }
 
 .cq-shell__header {
-  padding: 12px 16px;
+  padding: 12px;
   border-bottom: 1px solid var(--cq-border);
   background: var(--cq-panel);
 }
@@ -50,6 +50,6 @@ defineProps<{
 .cq-shell__main {
   position: relative;
   flex: 1;
-  padding: 16px;
+  padding: 12px;
 }
 </style>

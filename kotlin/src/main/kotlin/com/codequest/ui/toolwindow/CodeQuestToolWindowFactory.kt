@@ -124,25 +124,26 @@ class CodeQuestToolWindowFactory :
 
         private const val PROBLEMS_ROUTE = "problems"
 
+        // WP2:三 tab 语义图标差异化(2026.2 实测存在的常量;竞赛/统计的 Trophy/Dataset 不存在,用备选)
         val PANELS =
             listOf(
                 PanelSpec(
                     "toolwindow.panel.problems.title",
                     "toolwindow.panel.problems.description",
                     "problems",
-                    AllIcons.Nodes.Template,
+                    AllIcons.Toolwindows.ToolWindowProblems,
                 ),
                 PanelSpec(
                     "toolwindow.panel.contest.title",
                     "toolwindow.panel.contest.description",
                     "contest",
-                    AllIcons.Nodes.Template,
+                    AllIcons.Nodes.Favorite,
                 ),
                 PanelSpec(
                     "toolwindow.panel.stats.title",
                     "toolwindow.panel.stats.description",
                     "stats",
-                    AllIcons.Nodes.Template,
+                    AllIcons.Nodes.DataTables,
                 ),
             )
     }

@@ -82,7 +82,7 @@ function onRatingMaxInput(event: Event): void {
 
 <template>
   <!-- 评分设置弹层(列显隐/着色模式/区间;类名沿用 .filter-bar__settings) -->
-  <CqPopover label="⚙ 评分设置" class="filter-bar__settings">
+  <CqPopover icon="gear" label="评分设置" class="filter-bar__settings">
     <div class="filter-bar__settings-body">
       <label class="rating-ctrl__check">
         <input :checked="showRatingColumn" type="checkbox" @change="onToggleColumn" />
@@ -102,7 +102,8 @@ function onRatingMaxInput(event: Event): void {
             {{ mode.label }}
           </button>
         </div>
-        <div class="rating-range" title="评分区间仅作用于已加载条目">
+        <!-- 区间过滤范围说明:常驻小字(不再只靠 hover title) -->
+        <div class="rating-range">
           <input
             :value="ratingMin"
             type="number"
@@ -125,6 +126,7 @@ function onRatingMaxInput(event: Event): void {
             @input="onRatingMaxInput"
           />
         </div>
+        <p class="rating-range__note">评分区间仅作用于已加载条目</p>
       </template>
     </div>
   </CqPopover>
@@ -187,6 +189,13 @@ function onRatingMaxInput(event: Event): void {
 }
 
 .rating-range__sep {
+  color: var(--cq-muted);
+}
+
+/* 区间过滤范围说明(常驻 11px 小字) */
+.rating-range__note {
+  margin: 0;
+  font-size: 11px;
   color: var(--cq-muted);
 }
 </style>

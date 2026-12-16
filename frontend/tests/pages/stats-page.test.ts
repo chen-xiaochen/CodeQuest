@@ -122,13 +122,26 @@ describe('stats page', () => {
     expect(cells[13].classes()).toContain('heat-cell--l4')
     expect(cells[2].classes()).toContain('heat-cell--l1')
 
-    // title 原生提示带日期与数量(WP50 中文)
-    expect(cells[13].attributes('title')).toBe('2026-08-18：10 次提交')
+    // title 原生提示带中文短日期与数量(WP8 日期格式)
+    expect(cells[13].attributes('title')).toBe('8月18日：10 次提交')
 
     // 月份标签:首列必有(首周月份)
     const monthLabels = wrapper.findAll('.heatmap__month')
     expect(monthLabels.length).toBeGreaterThanOrEqual(1)
     expect(monthLabels[0].attributes('style')).toContain('grid-column-start')
+  })
+
+  it('formats the heatmap range and trend axis as Chinese short dates', async () => {
+    mockStats()
+    const wrapper = mount(StatsApp)
+    await flushPromises()
+
+    // 热力图区间(2026-08-05 – 2026-08-18 → 8月5日 – 8月18日)
+    expect(wrapper.find('.block__meta').text()).toBe('8月5日 – 8月18日')
+    // 趋势日期轴:首尾同款格式
+    const axis = wrapper.findAll('.trend__axis span')
+    expect(axis[0].text()).toBe('8月12日')
+    expect(axis[1].text()).toBe('8月18日')
   })
 
   it('renders one trend bar per day with proportional height', async () => {
@@ -209,5 +222,59 @@ describe('stats page', () => {
 
     expect(statsGets()).toBe(2)
     expect(wrapper.findAll('.card').length).toBe(4)
+  })
+
+  // -----------------------------------------------------------------
+  // WP8:同步区独立渲染(统计失败不受牵连)+ 平台下拉限定 LC 系
+  // -----------------------------------------------------------------
+
+  it('keeps the remote-sync section usable with its own retry when stats fail to load', async () => {
+    handler = (url) => {
+      if (url.startsWith('/api/stats')) {
+        return { status: 400, body: { error: 'bad-request', message: 'days must be an integer' } }
+      }
+      return undefined
+    }
+    const wrapper = mount(StatsApp)
+    await flushPromises()
+
+    // 同步区不随统计失败消失,自带重试按钮
+    const sync = wrapper.find('.remote-sync')
+    expect(sync.exists()).toBe(true)
+    expect(sync.find('.state__retry').exists()).toBe(true)
+
+    mockStats()
+    await sync.find('.state__retry').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('.state--error').exists()).toBe(false)
+    expect(wrapper.findAll('.card').length).toBe(4)
+  })
+
+  it('offers only LeetCode-family platforms in the sync dropdown', async () => {
+    mockStats()
+    const statsBase = handler
+    handler = (url) => {
+      if (url.startsWith('/api/platforms')) {
+        return {
+          status: 200,
+          body: {
+            platforms: [
+              { id: 'leetcode', displayName: 'LeetCode' },
+              { id: 'codeforces', displayName: 'CodeForces' },
+              { id: 'leetcodecn', displayName: '力扣中国' },
+            ],
+          },
+        }
+      }
+      return statsBase(url)
+    }
+    const wrapper = mount(StatsApp)
+    await flushPromises()
+
+    // 非力扣系(CodeForces)被过滤;默认选 leetcode
+    const options = wrapper.findAll('.remote-sync option')
+    expect(options.map((option) => option.text())).toEqual(['LeetCode', '力扣中国'])
+    expect((wrapper.find('.remote-sync select').element as HTMLSelectElement).value).toBe('leetcode')
   })
 })

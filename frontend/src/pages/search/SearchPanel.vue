@@ -5,9 +5,12 @@
  * (AND)+ 平台过滤(`/api/search`);标签面板数据来自 `/api/tags`。
  * 结果行带命中来源 chips(标题/题面/题解),点击经桥 nav:openProblem 打开
  * 题面工具窗口;分页走加载更多(offset 累加)。
- * WP37:状态徽标列(🔒 会员 / ✓ AC / ○ 已尝试 / 空 未做)+ 状态下拉——本地过滤
+ * WP37:状态徽标列(会员锁形图标 / AC check / 已尝试空心圆 / 空未做)+ 状态下拉——本地过滤
  * 已加载项(端点不加参数;后页未加载项不参与,筛选激活时 UI 注明)。
  * WP49:文案中文化。
+ * WP8(2.5.0):标签面板加关键字过滤输入框 + 已选标签 chips 置顶(点击取消);
+ * 三套 pill(tags__chip/platform-badge/source-chip)归一 .chip 基元;「题解」
+ * chip 去绿改中性;TRIED 圈改 warning 1.5px 描边;平台下拉失败独立小字提示。
  */
 import { computed, onMounted, ref } from 'vue'
 import { TOPIC_NAV_OPEN_PROBLEM, cqBridge } from '../../bridge/cq-bridge'
@@ -29,6 +32,7 @@ import {
   type ProblemStatusFields,
   type ProblemStatusFilter,
 } from '../../lib/problemStatus'
+import CqIcon from '../../components/CqIcon.vue'
 
 const PAGE_SIZE = 50
 
@@ -42,10 +46,14 @@ const SOURCE_LABELS: Record<SearchMatchSource, string> = {
 const bridge = cqBridge()
 
 const platforms = ref<PlatformSummary[]>([])
+/** 平台清单加载失败:独立显示在下拉上方小字,不与结果区 error 混排。 */
+const platformError = ref('')
 const platform = ref('')
 const keyword = ref('')
 const selectedTags = ref<string[]>([])
 const availableTags = ref<TagSummary[]>([])
+/** 标签面板关键字过滤(纯前端,不发请求)。 */
+const tagFilter = ref('')
 /** WP37:状态下拉(本地过滤;'' = 全部)。 */
 const statusFilter = ref<ProblemStatusFilter>('')
 const items = ref<(SearchItem & ProblemStatusFields)[]>([])
@@ -56,6 +64,22 @@ const loading = ref(false)
 const error = ref('')
 /** 是否已执行过至少一次检索(区分首屏提示与结果空态)。 */
 const searched = ref(false)
+
+/** 标签面板可见项:按名称/中文名不区分大小写子串过滤。 */
+const visibleTags = computed(() => {
+  const query = tagFilter.value.trim().toLowerCase()
+  if (!query) return availableTags.value
+  return availableTags.value.filter(
+    (tag) =>
+      tag.name.toLowerCase().includes(query) ||
+      (tag.nameCn ?? '').toLowerCase().includes(query),
+  )
+})
+
+/** 已选标签展示名:回查面板数据取中文名,缺失兜底原名。 */
+function selectedTagLabel(name: string): string {
+  return availableTags.value.find((tag) => tag.name === name)?.nameCn || name
+}
 
 const hasFilters = computed(
   () => keyword.value.trim().length > 0 || selectedTags.value.length > 0 || platform.value !== '',
@@ -131,7 +155,7 @@ onMounted(async () => {
   try {
     platforms.value = await fetchPlatforms()
   } catch (cause) {
-    error.value = describeError(cause)
+    platformError.value = describeError(cause)
   }
   try {
     availableTags.value = await fetchTags()
@@ -146,6 +170,10 @@ onMounted(async () => {
     <form class="filters" @submit.prevent="reload">
       <label class="filters__field">
         <span>平台</span>
+        <!-- 平台清单加载失败:下拉上方小字,独立于结果区错误 -->
+        <span v-if="platformError" class="filters__platform-error" role="alert">
+          平台列表加载失败:{{ platformError }}
+        </span>
         <select v-model="platform" @change="reload">
           <option value="">全部平台</option>
           <option v-for="entry in platforms" :key="entry.id" :value="entry.id">
@@ -183,18 +211,41 @@ onMounted(async () => {
 
     <fieldset v-if="availableTags.length > 0" class="tags" aria-label="标签筛选">
       <legend class="tags__legend">标签(多选,全部满足)</legend>
-      <button
-        v-for="tag in availableTags"
-        :key="tag.name"
-        type="button"
-        class="tags__chip"
-        :class="{ 'tags__chip--on': selectedTags.includes(tag.name) }"
-        :aria-pressed="selectedTags.includes(tag.name)"
-        :title="tag.nameCn ? tag.name : undefined"
-        @click="toggleTag(tag.name)"
-      >
-        {{ tag.nameCn || tag.name }} <span class="tags__count">{{ tag.count }}</span>
-      </button>
+      <!-- 已选标签置顶区:点击 chip 取消选择,免在长列表里找选中项 -->
+      <div v-if="selectedTags.length > 0" class="tags__selected">
+        <button
+          v-for="name in selectedTags"
+          :key="name"
+          type="button"
+          class="chip tags__selected-chip"
+          :title="`取消选择 ${selectedTagLabel(name)}`"
+          @click="toggleTag(name)"
+        >
+          {{ selectedTagLabel(name) }} <CqIcon name="close" :size="9" />
+        </button>
+      </div>
+      <input
+        v-model="tagFilter"
+        type="search"
+        class="tags__filter"
+        placeholder="过滤标签…"
+        aria-label="过滤标签"
+      />
+      <template v-if="visibleTags.length > 0">
+        <button
+          v-for="tag in visibleTags"
+          :key="tag.name"
+          type="button"
+          class="chip tags__chip"
+          :class="{ 'tags__chip--on': selectedTags.includes(tag.name) }"
+          :aria-pressed="selectedTags.includes(tag.name)"
+          :title="tag.nameCn ? tag.name : undefined"
+          @click="toggleTag(tag.name)"
+        >
+          {{ tag.nameCn || tag.name }} <span class="tags__count">{{ tag.count }}</span>
+        </button>
+      </template>
+      <p v-else class="tags__empty">无匹配标签。</p>
     </fieldset>
 
     <p v-if="error" class="state state--error" role="alert">{{ error }}</p>
@@ -232,10 +283,10 @@ onMounted(async () => {
                 fill="currentColor"
               />
             </svg>
-            <template v-else-if="statusIconOf(item).kind === 'ac'">✓</template>
+            <CqIcon v-else-if="statusIconOf(item).kind === 'ac'" name="check" :size="10" />
           </span>
           <span class="results__ident">
-            <span class="platform-badge">{{ item.platform }}</span>
+            <span class="chip platform-badge">{{ item.platform }}</span>
             <span class="results__id">{{ item.remoteId }}</span>
           </span>
           <span class="results__title">
@@ -248,7 +299,7 @@ onMounted(async () => {
               <span
                 v-for="source in item.matchedSources"
                 :key="source"
-                class="source-chip"
+                class="chip source-chip"
                 :class="`source-chip--${source}`"
               >
                 {{ SOURCE_LABELS[source] }}
@@ -299,6 +350,12 @@ onMounted(async () => {
   color: var(--cq-muted);
 }
 
+/* 平台清单加载失败:下拉上方小字 */
+.filters__platform-error {
+  font-size: 11px;
+  color: var(--cq-danger);
+}
+
 .filters__field--grow {
   flex: 1;
   min-width: 200px;
@@ -343,17 +400,44 @@ onMounted(async () => {
   padding: 0 4px;
 }
 
+/* 已选标签置顶区 */
+.tags__selected {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 4px 0 6px;
+}
+
+.tags__selected-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  cursor: pointer;
+}
+
+.tags__selected-chip:hover {
+  border-color: var(--cq-danger);
+}
+
+.tags__filter {
+  margin: 4px 0 6px;
+  width: 160px;
+  font-size: 12px;
+}
+
+.tags__empty {
+  margin: 4px 0 2px;
+  font-size: 11px;
+  color: var(--cq-muted);
+}
+
+/* 标签 chip:基元归一 .chip(边框/圆角/底色由基元供给),此处只留可点行内排布差异 */
 .tags__chip {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   margin: 2px 4px 2px 0;
   padding: 2px 10px;
-  border: 1px solid var(--cq-border);
-  border-radius: 999px;
-  background: var(--cq-panel-raised);
-  color: var(--cq-fg);
-  font-size: 12px;
   cursor: pointer;
 }
 
@@ -407,7 +491,7 @@ onMounted(async () => {
 }
 
 /* WP37:状态徽标列——修复反馈后改为实心/空心圆徽标,一眼可辨:
-   AC = 绿底白✓(实心圆) / TRIED = 主题色空心圆 / 🔒 会员 / 空 未做 */
+   AC = 绿底白色 check 图标(实心圆) / TRIED = 主题色空心圆 / 会员 = 锁形图标 / 空 未做 */
 .status-icon {
   display: inline-flex;
   align-items: center;
@@ -422,13 +506,14 @@ onMounted(async () => {
 
 .status-icon--ac {
   background: var(--cq-diff-easy);
-  color: #ffffff;
+  color: var(--cq-bg);
   font-size: 11px;
   font-weight: 800;
 }
 
 .status-icon--tried {
-  border: 2px solid var(--cq-accent);
+  /* 1.5px warning 描边:与 UNSOLVED 的 1px 中性细圈拉开区分 */
+  border: 1.5px solid var(--cq-warning);
 }
 
 /* 1.2.1:未解决 = 灰色细空心圆(与 problems 页同步) */
@@ -485,11 +570,9 @@ onMounted(async () => {
   font-family: var(--cq-mono);
 }
 
+/* 平台徽标:基元归一 .chip,此处只留紧凑大写小字差异 */
 .platform-badge {
-  display: inline-block;
   padding: 0 6px;
-  border: 1px solid var(--cq-border);
-  border-radius: 4px;
   font-size: 10px;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -509,28 +592,16 @@ onMounted(async () => {
   gap: 4px;
 }
 
+/* 来源 chip:基元归一 .chip(中性),此处只留紧凑 10px 加粗差异;
+   「题解」不再绿色强调,与标题/题面同为中性来源标注 */
 .source-chip {
-  display: inline-block;
   padding: 0 8px;
-  border-radius: 999px;
   font-size: 10px;
   font-weight: 600;
-  border: 1px solid transparent;
-}
-
-.source-chip--title {
-  color: var(--cq-accent);
-  border-color: var(--cq-accent);
 }
 
 .source-chip--content {
   color: var(--cq-muted);
-  border-color: var(--cq-border);
-}
-
-.source-chip--note {
-  color: var(--cq-diff-easy, #2ea043);
-  border-color: var(--cq-diff-easy, #2ea043);
 }
 
 .results__tags {

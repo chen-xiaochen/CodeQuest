@@ -10,7 +10,7 @@ export interface AccountRow {
 
 <script setup lang="ts">
 /**
- * WP78(方案 A):账号弹层——工具栏行「👤 账号 N/6」按钮收纳原首屏平铺账号区。
+ * WP78(方案 A):账号弹层——工具栏行「账号 N/6」按钮收纳原首屏平铺账号区。
  * 内容与逻辑不变(WP49/WP63):全部平台常驻行(已登录=平台名+用户名+「退出」,
  * 未登录=「登录」)+ 当前平台竞赛分徽标 + 底部「刷新评分」;桥消息与静默恢复
  * 由父组件(App.vue)承担,本组件仅渲染与转发。类名沿用 .accounts__*。
@@ -20,8 +20,8 @@ import CqPopover from '../../components/CqPopover.vue'
 
 const props = defineProps<{
   rows: AccountRow[]
-  /** 进行中的平台 id(登录或登出;期间全部按钮置灰防重复触发)。 */
-  authPending: string
+  /** 进行中的平台 id 集合(登录或登出;仅对应平台按钮置灰,其余平台可操作)。 */
+  authPending: Set<string>
   /** 当前选中平台(竞赛分徽标只挂在该行)。 */
   currentPlatform: string
   /** 当前平台用户竞赛分(双 null/未拉到传 null,不渲染徽标)。 */
@@ -35,9 +35,9 @@ const emit = defineEmits<{
   (e: 'refreshRating'): void
 }>()
 
-/** 触发器回显:已登录数/平台总数。 */
+/** 触发器回显:已登录数/平台总数(前置 user 图标经 CqPopover icon prop)。 */
 const label = computed(
-  () => `👤 账号 ${props.rows.filter((row) => row.loggedIn).length}/${props.rows.length}`,
+  () => `账号 ${props.rows.filter((row) => row.loggedIn).length}/${props.rows.length}`,
 )
 
 function roundedRating(): string {
@@ -46,7 +46,7 @@ function roundedRating(): string {
 </script>
 
 <template>
-  <CqPopover :label="label" class="account-menu">
+  <CqPopover icon="user" :label="label" class="account-menu">
     <div class="accounts" aria-label="账号状态">
       <div
         v-for="row in rows"
@@ -67,10 +67,10 @@ function roundedRating(): string {
         <button
           type="button"
           class="accounts__action"
-          :disabled="authPending !== ''"
+          :disabled="authPending.has(row.id)"
           @click="emit('authAction', row)"
         >
-          {{ authPending === row.id ? '处理中…' : row.loggedIn ? '退出' : '登录' }}
+          {{ authPending.has(row.id) ? '处理中…' : row.loggedIn ? '退出' : '登录' }}
         </button>
       </div>
       <!-- 在线刷新评分(zerotrac 快照 + 用户竞赛分 + 重拉列表;进行中防重入) -->

@@ -5,7 +5,7 @@
  * (FilterBar 组件)两行制;账号区/评分设置/知识点/公司+期间收进 CqPopover
  * 弹层;「隐藏已解决」checkbox 删除,语义由状态第 5 档 NOT_AC 承接
  * (TRIED+UNSOLVED 都保留);排序循环钮改正式下拉(题号/难度带 sortBy 重拉,
- * 评分档本地,题单/公司模式禁用不可用档);三条 filter-note 合并一条动态文案。
+ * 评分档本地,题单/公司模式禁用不可用档);多条 filter-note 合并一条动态文案。
  * 历史行为链:WP20 真实数据/WP37 状态徽标与本地过滤/WP42 公司题单+期间/
  * WP57 题单互斥/WP49 账号区显式登录退出+静默恢复+子视图切换/WP63 评分呈现
  * (五档着色/区间/刷新评分)/WP64 复习子视图/WP69 每日一题横幅/WP70 排序五态/
@@ -214,8 +214,14 @@ const localFilterActive = computed(
 )
 
 /**
- * WP78:三条 filter-note 合并一条动态文案——本地过滤范围(仅已加载条目)、
- * 公司/题单模式下关键字被平台忽略;按激活项拼装,无激活不渲染。
+ * 切平台自动重置过筛选(公司/题单/知识点/排序任一非默认值时置 true)——
+ * 供 filter-note 说明「设置被清」的原因,留到下次切平台再重算。
+ */
+const platformResetNotice = ref(false)
+
+/**
+ * WP78:动态 filter-note 合并一条文案——本地过滤范围(仅已加载条目)、
+ * 公司/题单模式下关键字被平台忽略、切平台筛选重置说明;按激活项拼装,无激活不渲染。
  */
 const filterNotes = computed(() => {
   const parts: string[] = []
@@ -227,6 +233,9 @@ const filterNotes = computed(() => {
   }
   if (company.value !== '' && keyword.value.trim() !== '') {
     parts.push('公司题单模式下关键字被忽略(平台限制)')
+  }
+  if (platformResetNotice.value) {
+    parts.push('已切换平台,筛选条件已重置')
   }
   return parts
 })
@@ -240,8 +249,8 @@ const loginPending = ref(false)
 
 const authItems = ref<AuthStatusItem[]>([])
 
-/** 账号区进行中的平台 id(登录或登出;期间全部按钮置灰防重复触发)。 */
-const authPending = ref('')
+/** 账号区进行中的平台 id 集合(登录或登出;仅对应平台按钮置灰,各平台互不阻塞)。 */
+const authPending = ref(new Set<string>())
 
 /** 账号区行:platforms(全量,常驻)⋈ authItems(登录态;缺失按未登录)。 */
 const accountRows = computed(() =>
@@ -256,7 +265,7 @@ const accountRows = computed(() =>
   }),
 )
 
-/** 平台下拉选项登录徽标(✓ 已登录;WP78 工具栏行)。 */
+/** 平台下拉选项登录徽标(已登录文字标注;WP78 工具栏行)。 */
 function platformLoggedIn(id: string): boolean {
   return authItems.value.some((item) => item.platform === id && item.loggedIn)
 }
@@ -267,10 +276,10 @@ function platformLoggedIn(id: string): boolean {
  */
 const visiblePlatforms = computed(() => filterAnonymousPlatforms(platforms.value))
 
-/** 显式登录/退出按钮(WP49 替代点击整行切换):发既有 TOPIC_AUTH_LOGIN/LOGOUT。 */
+/** 显式登录/退出按钮(WP49 替代点击整行切换):发既有 TOPIC_AUTH_LOGIN/LOGOUT;同平台防重入。 */
 function handleAuthAction(row: { id: string; loggedIn: boolean }): void {
-  if (authPending.value) return
-  authPending.value = row.id
+  if (authPending.value.has(row.id)) return
+  authPending.value.add(row.id)
   bridge.send(row.loggedIn ? TOPIC_AUTH_LOGOUT : TOPIC_AUTH_LOGIN, { platform: row.id })
 }
 
@@ -320,8 +329,7 @@ async function silentRestore(): Promise<void> {
 /** 登出结果:回执平台清进行中标记并重拉两接口(竞赛分缓存随登录态失效)。 */
 function handleLogoutResult(payload: unknown): void {
   const result = payload as { platform?: string }
-  if (!result || result.platform !== authPending.value) return
-  authPending.value = ''
+  if (!result || !result.platform || !authPending.value.delete(result.platform)) return
   void reloadAuthAndPlatforms()
   clearUserContestCache()
   void loadUserContest()
@@ -338,9 +346,7 @@ function requestLogin(): void {
 function handleLoginResult(payload: unknown): void {
   const result = payload as { ok?: boolean; platform?: string }
   if (!result) return
-  if (result.platform === authPending.value) {
-    authPending.value = ''
-  }
+  if (result.platform) authPending.value.delete(result.platform)
   void reloadAuthAndPlatforms()
   clearUserContestCache()
   void loadUserContest()
@@ -465,6 +471,12 @@ async function refreshFavorites(): Promise<void> {
  * (WP63:竞赛分缓存按平台 key 失效,切换即重拉;状态/评分本地筛选随平台保留;
  * WP70:排序档重置默认——服务端排序仅普通模式有效)。 */
 async function handlePlatformChange(): Promise<void> {
+  // 切平台静默重置筛选:有非默认项被清时置提示,让用户知道设置被清的原因
+  platformResetNotice.value =
+    company.value !== '' ||
+    favorite.value !== '' ||
+    selectedTags.value.length > 0 ||
+    sortMode.value !== ''
   company.value = ''
   period.value = DEFAULT_PERIOD
   favorite.value = ''
@@ -490,8 +502,8 @@ function handleCompanyChange(): void {
   reload()
 }
 
+/** 重拉首页:保留旧列表直到新数据到达(消除切筛选/切平台闪空;hasMore 收起避免旧状态误导)。 */
 function reload(): void {
-  items.value = []
   offset.value = 0
   hasMore.value = false
   void loadPage(false)
@@ -601,8 +613,8 @@ onUnmounted(() => {
     <!-- WP63:刷新评分 toast(成功/失败短暂提示;由账号弹层内「刷新评分」触发) -->
     <p
       v-if="ratingNotice"
-      class="rating-toast"
-      :class="`rating-toast--${ratingNoticeKind}`"
+      class="toast"
+      :class="`toast--${ratingNoticeKind}`"
       role="status"
     >
       {{ ratingNotice }}
@@ -651,7 +663,7 @@ onUnmounted(() => {
         <label class="toolbar__field">
           <select :value="platform" @change="onPlatformSelect">
             <option v-for="entry in visiblePlatforms" :key="entry.id" :value="entry.id">
-              {{ entry.displayName }}{{ platformLoggedIn(entry.id) ? ' ✓' : '' }}
+              {{ entry.displayName }}{{ platformLoggedIn(entry.id) ? ' · 已登录' : '' }}
             </option>
           </select>
         </label>
@@ -665,7 +677,7 @@ onUnmounted(() => {
           />
         </label>
         <div v-if="showReset" class="toolbar__actions">
-          <button type="button" :disabled="loading" @click="resetFilters">重置</button>
+          <button type="button" class="btn toolbar__reset" :disabled="loading" @click="resetFilters">重置</button>
         </div>
         <!-- WP78:账号区收纳为弹层(6 平台行+竞赛分徽标+刷新评分;桥逻辑不变) -->
         <AccountMenu
@@ -718,9 +730,9 @@ onUnmounted(() => {
         @open="openDailyQuestion"
       />
 
-      <!-- WP78:三条 filter-note 合并一条动态文案(本地过滤范围/公司题单模式关键字忽略/题单模式关键字忽略) -->
+      <!-- WP78:动态 filter-note 合并一条文案(本地过滤范围/公司题单模式关键字忽略/题单模式关键字忽略/切平台重置说明) -->
       <p v-if="filterNotes.length > 0" class="filter-note">
-        {{ filterNotes.join(';') }}
+        {{ filterNotes.join('、') }}
       </p>
 
       <p v-if="error" class="state state--error" role="alert">
@@ -788,7 +800,7 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-/* 工具栏行(第一行):平台下拉 + 关键字(grow) + 按需「重置」小号文字按钮 + 账号弹层(靠右) */
+/* 工具栏行(第一行):平台下拉 + 关键字(grow) + 按需「重置」ghost 小按钮 + 账号弹层(靠右) */
 .toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -818,19 +830,9 @@ onUnmounted(() => {
   gap: 6px;
 }
 
-.toolbar__actions button {
-  padding: 0 2px;
-  border: 0;
-  background: none;
-  color: var(--cq-muted);
-  font-size: 12px;
-  text-decoration: underline;
-  cursor: pointer;
-}
-
-.toolbar__actions button:disabled {
-  opacity: 0.55;
-  cursor: default;
+/* 重置:ghost 小按钮(复用全局 .btn 基元,紧凑 padding;禁用态由 .btn:disabled 承担) */
+.toolbar__reset {
+  padding: 2px 10px;
 }
 
 /* 账号弹层按钮(组件根)靠工具栏行右侧 */

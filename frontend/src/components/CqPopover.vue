@@ -4,8 +4,10 @@
  * 账号菜单/筛选弹层等(WP78)复用;不引外部依赖,样式走 --cq-* 变量。
  */
 import { onBeforeUnmount, onMounted, ref } from 'vue'
+import CqIcon, { type CqIconName } from './CqIcon.vue'
 
-defineProps<{ label?: string }>()
+/** WP2:可选前置图标名(渲染在 label 前,如账号弹层 user/评分设置 gear)。 */
+defineProps<{ label?: string; icon?: CqIconName }>()
 
 const open = ref(false)
 const root = ref<HTMLElement | null>(null)
@@ -46,7 +48,8 @@ onBeforeUnmount(() => {
       aria-haspopup="true"
       @click="toggle"
     >
-      {{ label }}<span class="cq-popover__caret" aria-hidden="true">▾</span>
+      <CqIcon v-if="icon" :name="icon" />{{ label
+      }}<span class="cq-popover__caret" aria-hidden="true"><CqIcon name="caret" :size="8" /></span>
     </button>
     <div v-if="open" class="cq-popover__panel">
       <slot />

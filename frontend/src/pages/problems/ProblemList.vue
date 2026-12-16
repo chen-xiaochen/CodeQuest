@@ -15,6 +15,7 @@ import {
 } from '../../lib/lcRatingColor'
 import { LC_TAGS } from '../../lib/lcTags'
 import { statusIconOf, type ProblemStatusFields } from '../../lib/problemStatus'
+import CqIcon from '../../components/CqIcon.vue'
 
 const props = defineProps<{
   items: (ProblemListItem & ProblemStatusFields)[]
@@ -87,7 +88,7 @@ function ratingTitle(item: RatingFields): string {
               fill="currentColor"
             />
           </svg>
-          <template v-else-if="statusIconOf(item).kind === 'ac'">✓</template>
+          <CqIcon v-else-if="statusIconOf(item).kind === 'ac'" name="check" :size="10" />
         </span>
         <span class="problems__main">
           <span class="problems__headline">
@@ -133,27 +134,27 @@ function ratingTitle(item: RatingFields): string {
 
 .rating-num--instant {
   color: var(--cq-rating-instant);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .rating-num--warmup {
   color: var(--cq-rating-warmup);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .rating-num--normal {
   color: var(--cq-rating-normal);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .rating-num--strain {
   color: var(--cq-rating-strain);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .rating-num--retreat {
   color: var(--cq-rating-retreat);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .problems {
@@ -185,7 +186,7 @@ function ratingTitle(item: RatingFields): string {
   background: var(--cq-panel-raised);
 }
 
-/* 状态徽标列——AC = 绿底白✓(实心圆) / TRIED = 主题色空心圆 / 🔒 会员 / UNSOLVED = 灰色细空心圆 */
+/* 状态徽标列——AC = 绿底白色 check 图标(实心圆) / TRIED = 警告色空心圆(尝试过但未通过) / 会员 = 锁形图标 / UNSOLVED = 灰色细空心圆 */
 .status-icon {
   display: inline-flex;
   margin-top: 3px;
@@ -201,13 +202,13 @@ function ratingTitle(item: RatingFields): string {
 
 .status-icon--ac {
   background: var(--cq-diff-easy);
-  color: #ffffff;
+  color: var(--cq-bg);
   font-size: 11px;
   font-weight: 800;
 }
 
 .status-icon--tried {
-  border: 2px solid var(--cq-accent);
+  border: 2px solid var(--cq-warning);
 }
 
 .status-icon--unsolved {

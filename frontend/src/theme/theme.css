@@ -43,6 +43,13 @@
   --cq-diff-expert: var(--jb-diff-expert, #b35900);
   --cq-diff-other: var(--jb-diff-other, #59636e);
 
+  /* ---- 热力图五档色(GitHub 风格绿阶,统计页消费;0 档极浅可见,防空白) ---- */
+  --cq-heat-0: var(--jb-heat-0, #eaf0ea);
+  --cq-heat-1: var(--jb-heat-1, #b6d4bd);
+  --cq-heat-2: var(--jb-heat-2, #82b791);
+  --cq-heat-3: var(--jb-heat-3, #4e9b64);
+  --cq-heat-4: var(--jb-heat-4, #1a7f37);
+
   /* ---- 评分着色五档(1.7.0;秒杀绿/热身蓝/普通紫/吃力黄/劝退红,评分列文字色) ---- */
   --cq-rating-instant: #1a7f37;
   --cq-rating-warmup: #0550ae;
@@ -83,6 +90,13 @@
   --cq-diff-advanced: var(--jb-diff-advanced, #b189ff);
   --cq-diff-expert: var(--jb-diff-expert, #ff9e64);
   --cq-diff-other: var(--jb-diff-other, #9da0a8);
+
+  /* 热力图暗色:对应亮色五档提亮(0 档与面板底区分,4 档够亮可读) */
+  --cq-heat-0: var(--jb-heat-0, #2b2d30);
+  --cq-heat-1: var(--jb-heat-1, #1e4d30);
+  --cq-heat-2: var(--jb-heat-2, #27784c);
+  --cq-heat-3: var(--jb-heat-3, #34a860);
+  --cq-heat-4: var(--jb-heat-4, #52d67f);
 
   --cq-rating-instant: #5fb865;
   --cq-rating-warmup: #79c0ff;
@@ -177,6 +191,24 @@ a {
   background: var(--cq-panel);
 }
 
+/* ---- 行卡基元:内容行卡片(手写行卡各页逐步归一到此) ---- */
+.card {
+  padding: 10px 14px;
+  border: 1px solid var(--cq-border);
+  border-radius: 8px;
+  background: var(--cq-panel);
+}
+
+/* ---- chip 基元:pill 描边态(来源标注/计数等中性小徽标) ---- */
+.chip {
+  display: inline-block;
+  padding: 1px 8px;
+  border: 1px solid var(--cq-border);
+  border-radius: 999px;
+  background: var(--cq-panel-raised);
+  color: var(--cq-fg);
+  font-size: 12px;
+}
 
 .diff-badge,
 .phase-badge {
@@ -185,7 +217,7 @@ a {
   border-radius: 999px;
   font-size: 11px;
   font-weight: 600;
-  color: #ffffff;
+  color: var(--cq-bg);
 }
 
 .diff-badge--easy {
@@ -327,10 +359,8 @@ input:not([type='checkbox']):not([type='radio']) {
   color: var(--cq-fg);
 }
 
-/* ---- 提示条:成功 / 失败短暂提示 ---- */
-.rating-toast,
-.remote-sync__toast,
-.timer-toast {
+/* ---- toast 基元:成功 / 失败短暂提示(各页只挂通用类,不持页面私有类名) ---- */
+.toast {
   margin: 0 0 10px;
   padding: 6px 12px;
   border: 1px solid var(--cq-border);
@@ -340,15 +370,30 @@ input:not([type='checkbox']):not([type='radio']) {
   color: var(--cq-fg);
 }
 
-.timer-toast,
-.rating-toast--ok,
-.remote-sync__toast--ok {
+.toast--ok {
   border-color: var(--cq-success);
   color: var(--cq-success);
 }
 
-.rating-toast--error,
-.remote-sync__toast--error {
+.toast--error {
   border-color: var(--cq-danger);
   color: var(--cq-danger);
+}
+
+/* ---- 忙碌动效基元:12px 圆环旋转(各页 pending 态复用,不引库) ---- */
+.cq-spinner {
+  display: inline-block;
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--cq-border);
+  border-top-color: var(--cq-accent);
+  border-radius: 50%;
+  animation: cq-spin 0.8s linear infinite;
+}
+
+@keyframes cq-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }

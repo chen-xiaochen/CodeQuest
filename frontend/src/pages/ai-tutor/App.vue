@@ -5,24 +5,33 @@
  * - URL query `?problem=<platform>\t<remoteId>`(Kotlin 侧 LazyJcefRouteTab
  *   queryKey=problem 构造;题面页「AI 伴学」按钮经 ai:tutor:open 桥跳转定向)。
  * - 一次生成全部 8 层(POST /api/ai/hints,loading 30~60s),整份 localStorage 缓存
- *   (`cq-ai-tutor-layers:<platform>:<remoteId>`),重开零 token 续看。
- * - 逐层 <details> 默认收起,点开即计入解锁;页头徽标「已解锁 N/8 层」当实力刻度
- *   ——点开层数越少就独立解出,实力越强。解锁数随 layers 缓存持久化。
+ *   (`cq-ai-tutor-layers:<platform>:<remoteId>`),重开零 token 续看。生成逻辑在
+ *   ./generate.ts 共享(题面页入口就地生成也走同一通道)。
+ * - 生成完成第 1 层自动展开并计入解锁(1/8 起步)+ 完成 toast;解锁缓存缺失的
+ *   缓存恢复同样自动展开第 1 层;已解锁 N/8 当实力刻度——点开层数越少就独立
+ *   解出,实力越强。解锁数随 layers 缓存持久化。
  * - 未配置 → 引导(桥 ai:openSettings 打开设置页 +「刷新」重探)。
  * - 每层 content 走 renderStatement 白名单清洗渲染(hljs/KaTeX 复用)。
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import AppShell from '../../components/AppShell.vue'
+import CqIcon from '../../components/CqIcon.vue'
 import {
   TOPIC_AI_CODE_REVIEW,
   TOPIC_AI_CODE_REVIEW_RESULT,
-  TOPIC_AI_IMPORT_TEST_CASES,
   TOPIC_AI_IMPORT_TEST_CASES_RESULT,
   TOPIC_AI_OPEN_SETTINGS,
   cqBridge,
 } from '../../bridge/cq-bridge'
-import { describeError, fetchAiTutorConfig, generateAiLayers, type AiLayer, type AiTutorConfig } from '../../lib/api'
+import { describeError, fetchAiTutorConfig, type AiLayer, type AiTutorConfig } from '../../lib/api'
 import { renderStatement } from '../../lib/statement'
+import {
+  clearCache,
+  generateAndCache,
+  loadFromCache,
+  unlockedCacheKey,
+  writeCache,
+} from './generate'
 
 /** URL query `problem` 串:`<platform>\t<remoteId>`。 */
 const problemParam = new URLSearchParams(window.location.search).get('problem') ?? ''
@@ -53,46 +62,47 @@ const reviewSections = ref<CodeSection[]>([])
 const reviewPending = ref(false)
 const reviewError = ref('')
 
-function layersKey(): string {
-  return `cq-ai-tutor-layers:${platform}:${remoteId}`
-}
+/** 2.5.0:完成/诊断 toast(4s 自动消失,模式同题面页 timerNotice)。 */
+const notice = ref('')
+let noticeTimeout: ReturnType<typeof setTimeout> | null = null
 
-function unlockedKey(): string {
-  return `cq-ai-tutor-unlocked:${platform}:${remoteId}`
+function noticeToast(text: string): void {
+  notice.value = text
+  if (noticeTimeout !== null) clearTimeout(noticeTimeout)
+  noticeTimeout = setTimeout(() => {
+    notice.value = ''
+    noticeTimeout = null
+  }, 4000)
 }
 
 /** 已解锁层数(实力刻度:越少 = 越早独立解出)。 */
 const unlockedCount = computed(() => unlockedStages.value.size)
 
-function readJsonCache<T>(key: string): T | null {
-  try {
-    const raw = localStorage.getItem(key)
-    return raw ? (JSON.parse(raw) as T) : null
-  } catch {
-    return null // 损坏缓存视同未缓存
+/** 自动展开第 1 层(后端按 stage 升序返回,首元素即最小层)并计入解锁(1/N 起步)。 */
+function unlockFirstLayer(): void {
+  const first = layers.value[0]
+  if (!first) return
+  unlockedStages.value = new Set([first.stage])
+  writeCache(unlockedCacheKey(platform, remoteId), [...unlockedStages.value])
+}
+
+/**
+ * 从缓存恢复已生成层与解锁进度(重开 IDE / 切回本 tab 零 token)。
+ * unlocked 缓存缺失(null)且 layers 存在时自动展开+计入第 1 层——题面页生成后
+ * 首次进 AI 页即见内容;unlocked 缓存存在(含空数组)则严格按缓存恢复。
+ */
+function restoreFromCache(): void {
+  if (!hasProblem) return
+  const cached = loadFromCache(platform, remoteId)
+  layers.value = cached.layers ?? EMPTY_LAYERS
+  if (cached.unlocked !== null) {
+    unlockedStages.value = new Set(cached.unlocked)
+    return
   }
-}
-
-function writeCache(key: string, value: unknown): void {
-  try {
-    localStorage.setItem(key, JSON.stringify(value))
-  } catch {
-    // localStorage 不可用:仅本次会话可续看
+  unlockedStages.value = new Set()
+  if (layers.value.length > 0) {
+    unlockFirstLayer()
   }
-}
-
-/** 缓存值形态(2.3.0:layers + testCases 整份缓存;恢复只消费 layers,不重导入)。 */
-interface LayersCache {
-  layers: AiLayer[]
-  testCases?: Array<{ input: string; expected: string }>
-}
-
-/** 从缓存恢复已生成层与解锁进度(重开 IDE / 切回本 tab 零 token)。 */
-function loadFromCache(): void {
-  const cached = hasProblem ? readJsonCache<LayersCache>(layersKey()) : null
-  layers.value = cached?.layers ?? EMPTY_LAYERS
-  const unlocked = hasProblem ? readJsonCache<number[]>(unlockedKey()) : null
-  unlockedStages.value = new Set(unlocked ?? [])
 }
 
 /** 点开某层 details 即计入解锁并持久化。 */
@@ -100,25 +110,25 @@ function toggleLayer(stage: number, open: boolean): void {
   if (!open) return
   if (unlockedStages.value.has(stage)) return
   unlockedStages.value = new Set([...unlockedStages.value, stage])
-  writeCache(unlockedKey(), [...unlockedStages.value])
+  writeCache(unlockedCacheKey(platform, remoteId), [...unlockedStages.value])
 }
 
-/** 单次生成全部层级;成功整份缓存,含特殊用例则自动发导入桥。 */
+/** 单次生成全部层级;成功整份缓存并自动展开第 1 层 + 完成 toast。 */
 async function generate(): Promise<void> {
   if (pending.value || !hasProblem) return
   pending.value = true
   error.value = ''
   importMsg.value = ''
   try {
-    const result = await generateAiLayers(platform, remoteId)
+    const result = await generateAndCache(platform, remoteId)
     layers.value = result.layers
-    writeCache(layersKey(), { layers: result.layers, testCases: result.testCases ?? [] })
+    unlockFirstLayer()
     const cases = result.testCases ?? []
     if (cases.length > 0) {
       importMsg.value = `正在导入 ${cases.length} 个特殊测试用例…`
       importMsgIsError.value = false
-      cqBridge().send(TOPIC_AI_IMPORT_TEST_CASES, { platform, remoteId, cases })
     }
+    noticeToast(`已生成 ${result.layers.length} 层提示`)
   } catch (cause) {
     error.value = describeError(cause)
   } finally {
@@ -144,31 +154,26 @@ function requestCodeReview(): void {
   cqBridge().send(TOPIC_AI_CODE_REVIEW, { platform, remoteId })
 }
 
-/** 诊断结果回推:ok 渲染四块,失败展示错误(未开刷引导)。 */
+/** 诊断结果回推:ok 渲染四块(首块自动展开)+ 完成 toast,失败展示错误(未开刷引导)。 */
 function handleCodeReviewResult(payload: unknown): void {
   const result = payload as { ok?: boolean; sections?: CodeSection[]; error?: string }
   reviewPending.value = false
   if (!result) return
   if (result.ok && result.sections) {
     reviewSections.value = result.sections
+    noticeToast('AI 诊断完成')
   } else {
     reviewSections.value = []
     reviewError.value = result.error || 'AI 诊断失败'
   }
 }
 
-/** 重新生成:清层与解锁进度(同一题重新花 token 生成,刻意为之)。 */
+/** 重新生成:一键——清缓存后直接重新生成(旧层保持显示直至新结果,无中间空态;
+ * pending 期间按钮禁用防重入;解锁进度随新结果重置为 1/N)。 */
 function regenerate(): void {
-  layers.value = EMPTY_LAYERS
-  unlockedStages.value = new Set()
-  error.value = ''
-  importMsg.value = ''
-  try {
-    localStorage.removeItem(layersKey())
-    localStorage.removeItem(unlockedKey())
-  } catch {
-    // 同上
-  }
+  if (pending.value || !hasProblem) return
+  clearCache(platform, remoteId)
+  void generate()
 }
 
 function openSettings(): void {
@@ -191,12 +196,19 @@ function rendered(layer: AiLayer): string {
 }
 
 onMounted(() => {
-  loadFromCache()
+  restoreFromCache()
   loadConfig()
   // 特殊用例导入结果回推(桥单例分发,随页面卸载由桥生命周期清理)
   cqBridge().on(TOPIC_AI_IMPORT_TEST_CASES_RESULT, handleImportResult)
   // 2.4.0:代码诊断结果回推
   cqBridge().on(TOPIC_AI_CODE_REVIEW_RESULT, handleCodeReviewResult)
+})
+
+onUnmounted(() => {
+  if (noticeTimeout !== null) {
+    clearTimeout(noticeTimeout)
+    noticeTimeout = null
+  }
 })
 </script>
 
@@ -220,16 +232,31 @@ onMounted(() => {
     <template v-else>
       <header class="tutor-header">
         <h1 class="tutor-header__title">AI 伴学</h1>
-        <span v-if="layers.length > 0" class="tutor-header__badge" title="点开层数越少 = 独立解出能力越强">
+        <!-- 2.5.0:生成/诊断 pending 时页头徽标位换「AI 生成中…」动效徽标 -->
+        <span v-if="pending" class="tutor-header__badge tutor-header__badge--busy">
+          <span class="cq-spinner" aria-hidden="true"></span>AI 生成中…
+        </span>
+        <span v-else-if="reviewPending" class="tutor-header__badge tutor-header__badge--busy">
+          <span class="cq-spinner" aria-hidden="true"></span>AI 诊断中…
+        </span>
+        <span
+          v-else-if="layers.length > 0"
+          class="tutor-header__badge"
+          title="点开层数越少 = 独立解出能力越强"
+        >
           已解锁 {{ unlockedCount }}/{{ layers.length }} 层
         </span>
         <button
           v-if="layers.length > 0"
           type="button"
           class="tutor-btn tutor-btn--ghost"
+          :disabled="pending"
           @click="regenerate"
-        >🔄 重新生成</button>
+        ><CqIcon name="refresh" /> 重新生成</button>
       </header>
+
+      <!-- 2.5.0:生成/诊断完成 toast(4s 自动消失) -->
+      <p v-if="notice" class="toast toast--ok" role="status">{{ notice }}</p>
 
       <div v-if="layers.length === 0" class="tutor-card">
         <p class="tutor-state">
@@ -264,7 +291,7 @@ onMounted(() => {
 
       <!-- 2.4.0:代码诊断(独立轨道;基于用户已写代码,不缓存) -->
       <section class="tutor-review" aria-label="代码诊断">
-        <h2 class="tutor-review__title">🔍 代码诊断</h2>
+        <h2 class="tutor-review__title">代码诊断</h2>
         <p class="tutor-state">基于你当前写的代码针对性分析：解读思路 → 找问题 → 给修改建议 → 指优化方向。代码随时变，每次点击都重新分析。</p>
         <div class="tutor-actions">
           <button type="button" class="tutor-btn" :disabled="reviewPending" @click="requestCodeReview">
@@ -272,7 +299,13 @@ onMounted(() => {
           </button>
         </div>
         <p v-if="reviewError" class="tutor-state tutor-state--error" role="alert">{{ reviewError }}</p>
-        <details v-for="section in reviewSections" :key="section.stage" class="tutor-layer">
+        <!-- 2.5.0:诊断结果首块自动展开,其余收起 -->
+        <details
+          v-for="(section, index) in reviewSections"
+          :key="section.stage"
+          class="tutor-layer"
+          :open="index === 0"
+        >
           <summary class="tutor-layer__title">{{ section.title }}</summary>
           <!-- eslint-disable-next-line vue/no-v-html — AI 输出经 renderStatement 白名单清洗 -->
           <div class="tutor-layer__body" v-html="rendered(section)"></div>
@@ -296,17 +329,28 @@ onMounted(() => {
   color: var(--cq-fg);
 }
 
+/* 2.5.0:解锁徽标 accent-soft 底 + accent 字(替代 accent 实底);busy 态挂 spinner */
 .tutor-header__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   padding: 2px 10px;
   border: 1px solid var(--cq-accent);
   border-radius: 999px;
-  background: var(--cq-accent);
-  color: var(--cq-accent-fg);
+  background: var(--cq-accent-soft);
+  color: var(--cq-accent);
   font-size: 12px;
 }
 
-.tutor-card,
+/* 2.5.0:内容卡 solid 边框;未配置引导卡保留虚线 */
 .tutor-layer {
+  padding: 8px 12px;
+  border: 1px solid var(--cq-border);
+  border-radius: 8px;
+  margin-bottom: 8px;
+}
+
+.tutor-card {
   padding: 8px 12px;
   border: 1px dashed var(--cq-border);
   border-radius: 8px;
@@ -355,10 +399,14 @@ onMounted(() => {
 }
 
 .tutor-layer__title {
-  color: var(--cq-accent);
+  color: var(--cq-fg);
   cursor: pointer;
   user-select: none;
   font-size: 13px;
+}
+
+.tutor-layer__title:hover {
+  background: var(--cq-accent-soft);
 }
 
 .tutor-layer__body {
@@ -372,17 +420,17 @@ onMounted(() => {
   margin-top: 0;
 }
 
-/* 2.4.0:代码诊断独立轨道(与 8 层刻度互不影响,点开不计数) */
+/* 2.4.0:代码诊断独立轨道(与 8 层刻度互不影响,点开不计数);2.5.0 内容卡 solid 边框 */
 .tutor-review {
   margin-top: 14px;
   padding: 8px 12px;
-  border: 1px dashed var(--cq-border);
+  border: 1px solid var(--cq-border);
   border-radius: 8px;
 }
 
 .tutor-review__title {
   margin: 0 0 6px;
   font-size: 13px;
-  color: var(--cq-accent);
+  color: var(--cq-fg);
 }
 </style>

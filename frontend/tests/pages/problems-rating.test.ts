@@ -5,7 +5,7 @@
  * WP70:排序扩五档(默认/题号/难度/评分↑/评分↓;题号/难度服务端
  * sortBy 重拉,评分档本地)。
  * WP78(方案 A):排序循环钮改正式下拉;评分设置(显隐/着色/区间)收进
- * ⚙ 弹层;账号区竞赛分徽标与刷新评分收进账号弹层——控件进弹层先开后断言;
+ * 评分设置弹层;账号区竞赛分徽标与刷新评分收进账号弹层——控件进弹层先开后断言;
  * 「隐藏已解决」checkbox 删除(语义由状态第 5 档 NOT_AC 承接,页级用例在
  * problems-page.test.ts)。
  */
@@ -103,7 +103,7 @@ function rowTitles(wrapper: ReturnType<typeof mount>): string[] {
   return wrapper.findAll('.problems__row .problems__title').map((node) => node.text().trim())
 }
 
-/** WP78:打开「⚙ 评分设置」弹层(显隐/着色/区间收进弹层)。 */
+/** WP78:打开「评分设置」弹层(显隐/着色/区间收进弹层)。 */
 async function openSettings(wrapper: ReturnType<typeof mount>): Promise<void> {
   await wrapper.find('.filter-bar__settings .cq-popover__trigger').trigger('click')
 }
@@ -244,17 +244,18 @@ describe('problems page rating (WP63)', () => {
     expect(counts.list).toBe(callsAfterLoad + 1)
     expect(urls[urls.length - 1]).toContain('sortBy=id')
 
-    // → 难度:换服务端档,reload 带 sortBy=difficulty
+    // → 难度:换服务端档,reload 带 sortBy=difficulty(评分档提示未激活)
     await sortSelect().setValue('difficulty')
     await flushPromises()
     expect(counts.list).toBe(callsAfterLoad + 2)
     expect(urls[urls.length - 1]).toContain('sortBy=difficulty')
+    expect(wrapper.find('.filter-bar__sort-note').exists()).toBe(false)
 
-    // → 评分↑:离开服务端档,reload 不带 sortBy;本地排序生效,select 标注「仅已加载」
+    // → 评分↑:离开服务端档,reload 不带 sortBy;本地排序生效,下拉旁常驻「仅已加载」小字
     await sortSelect().setValue('rating-asc')
     await flushPromises()
     expect((sortSelect().element as HTMLSelectElement).value).toBe('rating-asc')
-    expect(sortSelect().attributes('title')).toContain('仅对已加载')
+    expect(wrapper.find('.filter-bar__sort-note').text()).toContain('仅对已加载条目生效')
     expect(counts.list).toBe(callsAfterLoad + 3)
     expect(urls[urls.length - 1]).not.toContain('sortBy=')
     expect(rowTitles(wrapper)).toEqual(['Low', 'Mid', 'High', 'NoRating'])
@@ -265,12 +266,13 @@ describe('problems page rating (WP63)', () => {
     expect(counts.list).toBe(callsAfterLoad + 3)
     expect(rowTitles(wrapper)).toEqual(['High', 'Mid', 'Low', 'NoRating'])
 
-    // → 默认:评分档回默认同样纯本地
+    // → 默认:评分档回默认同样纯本地,常驻小字随档位消失
     await sortSelect().setValue('')
     await flushPromises()
     expect((sortSelect().element as HTMLSelectElement).value).toBe('')
     expect(counts.list).toBe(callsAfterLoad + 3)
     expect(rowTitles(wrapper)).toEqual(['Mid', 'Low', 'High', 'NoRating'])
+    expect(wrapper.find('.filter-bar__sort-note').exists()).toBe(false)
   })
 
   it('favorite mode: id/difficulty options disabled; entering favorite resets sort to 默认 without sortBy', async () => {
@@ -414,8 +416,8 @@ describe('problems page rating (WP63)', () => {
     expect(counts.refresh).toBe(1)
     expect(counts.list).toBe(2)
     expect(counts.userContest).toBe(2)
-    const toast = wrapper.find('.rating-toast')
-    expect(toast.classes()).toContain('rating-toast--ok')
+    const toast = wrapper.find('.toast')
+    expect(toast.classes()).toContain('toast--ok')
     expect(toast.text()).toContain('2596')
     expect(wrapper.find('.accounts__refresh').attributes('disabled')).toBeUndefined()
   })
@@ -434,8 +436,8 @@ describe('problems page rating (WP63)', () => {
     await wrapper.find('.accounts__refresh').trigger('click')
     await flushPromises()
 
-    const toast = wrapper.find('.rating-toast')
-    expect(toast.classes()).toContain('rating-toast--error')
+    const toast = wrapper.find('.toast')
+    expect(toast.classes()).toContain('toast--error')
     expect(toast.text()).toContain('zerotrac down')
     expect(counts.list).toBe(1)
   })
@@ -462,11 +464,11 @@ describe('problems page rating (WP63)', () => {
     const pending = wrapper.find('.accounts__refresh')
     expect(pending.attributes('disabled')).toBeDefined()
     expect(pending.text()).toContain('刷新评分中')
-    expect(wrapper.find('.rating-toast').exists()).toBe(false)
+    expect(wrapper.find('.toast').exists()).toBe(false)
 
     releaseRefresh!()
     await flushPromises()
     expect(wrapper.find('.accounts__refresh').attributes('disabled')).toBeUndefined()
-    expect(wrapper.find('.rating-toast--ok').exists()).toBe(true)
+    expect(wrapper.find('.toast--ok').exists()).toBe(true)
   })
 })

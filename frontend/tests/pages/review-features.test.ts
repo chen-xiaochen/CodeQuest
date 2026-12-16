@@ -214,10 +214,12 @@ describe('problems page review subview (WP64)', () => {
     expect(wrapper.findAll('.review-group')[1].findAll('.review-row').length).toBe(1)
   })
 
-  it('saves intervals via PUT and surfaces the backend 400 message on invalid input', async () => {
+  it('blocks invalid intervals locally without PUT, then saves valid ones with normalized echo', async () => {
     const config = { status: 200, body: { intervals: [1, 4, 7, 14, 28, 60] } }
+    const puts: string[] = []
     handler = (url, init) => {
       if (url === '/api/review/config' && init?.method === 'PUT') {
+        puts.push(String(init.body))
         const parsed = JSON.parse(String(init.body)) as { intervals: number[] }
         const valid = parsed.intervals.length > 0 && parsed.intervals.every((n, i) => n > 0 && (i === 0 || n > parsed.intervals[i - 1]))
         return valid
@@ -236,25 +238,35 @@ describe('problems page review subview (WP64)', () => {
     await flushPromises()
     await openReviewTab(wrapper)
 
-    // 初始回显 GET 到的间隔
+    // 初始回显 GET 到的间隔;格式说明已移到 placeholder
     const input = wrapper.find('#review-intervals')
     expect((input.element as HTMLInputElement).value).toBe('1,4,7,14,28,60')
+    expect(input.attributes('placeholder')).toContain('正整数升序')
 
-    // 非法(非升序)→ 400 消息原样提示
-    await input.setValue('9,3')
-    await wrapper.find('.review-config__row button').trigger('click')
-    await flushPromises()
-    const put = requests.find((r) => r.url === '/api/review/config' && r.method === 'PUT')
-    expect(put?.body).toBe('{"intervals":[9,3]}')
-    const errorMsg = wrapper.find('.review-config__msg--error')
-    expect(errorMsg.text()).toContain('intervals must be positive strictly-ascending integers')
+    // 保存按钮统一主色 .btn--primary
+    const save = wrapper.find('.review-config__row button')
+    expect(save.classes()).toContain('btn--primary')
 
-    // 合法 → 保存成功提示 + 回显归一
+    // 前端校验拦截:非升序/零/非整数/非数字/空段/重复 → 错误提示且不发 PUT
+    for (const bad of ['9,3', '0,2', '1.5,3', 'a,b', '1,,3', '1,1', '']) {
+      await input.setValue(bad)
+      await save.trigger('click')
+      await flushPromises()
+      const msg = wrapper.find('.review-config__msg--error')
+      expect(msg.exists()).toBe(true)
+      expect(msg.text()).toContain('正整数升序')
+      expect(puts.length).toBe(0)
+    }
+    expect(requests.some((r) => r.url === '/api/review/config' && r.method === 'PUT')).toBe(false)
+
+    // 合法 → PUT 保存成功提示 + 回显归一
     await input.setValue('1, 3, 9')
-    await wrapper.find('.review-config__row button').trigger('click')
+    await save.trigger('click')
     await flushPromises()
+    expect(puts).toEqual(['{"intervals":[1,3,9]}'])
     expect(wrapper.find('.review-config__msg--ok').text()).toContain('1, 3, 9')
     expect((input.element as HTMLInputElement).value).toBe('1,3,9')
+    expect(wrapper.find('.review-config__msg--error').exists()).toBe(false)
   })
 })
 
@@ -319,8 +331,8 @@ describe('stats page submission sync (WP64)', () => {
     const sync = requests.find((r) => r.url.startsWith('/api/submissions/sync'))
     expect(sync?.method).toBe('POST')
     expect(JSON.parse(String(sync?.body))).toEqual({ platformId: 'leetcode' })
-    const toast = wrapper.find('.remote-sync__toast')
-    expect(toast.classes()).toContain('remote-sync__toast--ok')
+    const toast = wrapper.find('.toast')
+    expect(toast.classes()).toContain('toast--ok')
     expect(toast.text()).toContain('新入库 12 条')
     expect(toast.text()).toContain('站内共 120 条')
     // 完成后刷新统计
@@ -339,8 +351,8 @@ describe('stats page submission sync (WP64)', () => {
     await wrapper.find('.remote-sync__btn').trigger('click')
     await flushPromises()
 
-    const toast = wrapper.find('.remote-sync__toast')
-    expect(toast.classes()).toContain('remote-sync__toast--error')
+    const toast = wrapper.find('.toast')
+    expect(toast.classes()).toContain('toast--error')
     expect(toast.text()).toContain('同步失败')
     expect(toast.text()).toContain('not logged in')
     expect(requests.filter((r) => r.url.startsWith('/api/stats')).length).toBe(statsGetsBefore)
@@ -367,12 +379,12 @@ describe('stats page submission sync (WP64)', () => {
     const pending = wrapper.find('.remote-sync__btn')
     expect(pending.attributes('disabled')).toBeDefined()
     expect(pending.text()).toContain('同步中')
-    expect(wrapper.find('.remote-sync__toast').exists()).toBe(false)
+    expect(wrapper.find('.toast').exists()).toBe(false)
 
     releaseSync!()
     await flushPromises()
     expect(wrapper.find('.remote-sync__btn').attributes('disabled')).toBeUndefined()
-    expect(wrapper.find('.remote-sync__toast--ok').exists()).toBe(true)
+    expect(wrapper.find('.toast--ok').exists()).toBe(true)
     expect(requests.filter((r) => r.url.startsWith('/api/submissions/sync')).length).toBe(1)
   })
 })

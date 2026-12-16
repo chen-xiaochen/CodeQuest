@@ -2,6 +2,7 @@
  * WP23:contest 页真实渲染(端点 mock)——平台标签/列表行(时间、阶段徽标、
  * 参加外链)/提醒开关回显与订阅-取消交互/空态与错误态。
  * WP50:平台标签登录门控(已登录过滤/全未登录引导/auth 失败不门控)+文案中文断言。
+ * WP8:提醒开关失败行内提示(不整页重载)、外链图标/固定展开钮、切平台置灰加载态。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -167,6 +168,114 @@ describe('contest page', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('rate-limited')
+  })
+
+  // -----------------------------------------------------------------
+  // WP8:行内提醒错误 / 外链图标 / 固定展开钮 / 切平台置灰加载态
+  // -----------------------------------------------------------------
+
+  it('shows an inline error under the row when a reminder toggle fails, without reloading', async () => {
+    const listUrls: string[] = []
+    const base = happyHandler()
+    handler = (url, init) => {
+      if (url === '/api/contests/reminders' && init?.method === 'POST') {
+        return { status: 500, body: { error: 'subscribe-failed', message: 'nope' } }
+      }
+      if (url === '/api/contests?platform=codeforces') listUrls.push(url)
+      return base(url, init)
+    }
+    const wrapper = mount(ContestApp)
+    await flushPromises()
+    const listGetsBefore = listUrls.length
+
+    const toggles = wrapper.findAll('input.contests__remind')
+    await toggles[1].setValue(true)
+    await flushPromises()
+
+    // 行内红字出现在该行下方;页面顶部 error 区不出现;列表不整页重载
+    const row = wrapper.findAll('.contests__row')[1]
+    expect(row.find('.contests__row-error').text()).toContain('subscribe-failed')
+    expect(wrapper.find('.state--error').exists()).toBe(false)
+    expect(listUrls.length).toBe(listGetsBefore)
+    // 开关视觉回滚服务端真值(1899 仍为未订阅)
+    expect((toggles[1].element as HTMLInputElement).checked).toBe(false)
+  })
+
+  it('decorates the join link with an external icon and keeps the detail toggle label fixed', async () => {
+    handler = happyHandler()
+    const wrapper = mount(ContestApp)
+    await flushPromises()
+
+    const link = wrapper.find('a.contests__join')
+    expect(link.attributes('title')).toBe('在系统浏览器打开')
+    expect(link.find('.cq-icon--externalLink').exists()).toBe(true)
+    expect(link.text()).toBe('打开')
+
+    const toggle = wrapper.findAll('.contests__detail-toggle')[0]
+    expect(toggle.text()).toBe('题目')
+    await toggle.trigger('click')
+    await flushPromises()
+    // 展开后文案不变(消除宽度跳变),caret 旋转态表达状态
+    expect(toggle.text()).toBe('题目')
+    expect(toggle.find('.cq-icon--caret').classes()).toContain('contests__caret--open')
+  })
+
+  it('grays the stale list and shows a loading row while switching platform tabs', async () => {
+    let release = (): void => {}
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const base = authHandler([
+      { platform: 'codeforces', loggedIn: true, userId: 'cf_user' },
+      { platform: 'atcoder', loggedIn: true, userId: 'at_user' },
+    ])
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        if (url === '/api/contests?platform=atcoder') {
+          await gate
+          return jsonResponse(200, {
+            platform: 'atcoder',
+            items: [
+              {
+                remoteId: 'abc300',
+                title: 'AtCoder Beginner Contest 300',
+                startTime: '2026-08-20T10:00:00Z',
+                durationMinutes: 100,
+                phase: 'BEFORE',
+                url: 'https://atcoder.jp/contests/abc300',
+              },
+            ],
+          })
+        }
+        if (url === '/api/contests/reminders?platform=atcoder') {
+          return jsonResponse(200, { platform: 'atcoder', items: [] })
+        }
+        const result = base(url, init)
+        return result ? jsonResponse(result.status, result.body) : jsonResponse(404, { error: 'not-mocked' })
+      }),
+    )
+    const wrapper = mount(ContestApp)
+    await flushPromises()
+    expect(wrapper.findAll('.contests__row').length).toBe(2)
+
+    await wrapper.findAll('.tabs__item')[1].trigger('click')
+    await flushPromises()
+
+    // 切 tab 期间:旧列表保留但置灰,顶部加载行可见
+    expect(wrapper.find('ul.contests').classes()).toContain('contests--loading')
+    expect(wrapper.findAll('.contests__row').length).toBe(2)
+    expect(wrapper.text()).toContain('加载中')
+
+    release()
+    await flushPromises()
+
+    // 数据到达:置灰解除,列表换新平台数据
+    const list = wrapper.find('ul.contests')
+    expect(list.classes()).not.toContain('contests--loading')
+    expect(wrapper.findAll('.contests__row').length).toBe(1)
+    expect(wrapper.text()).toContain('AtCoder Beginner Contest 300')
   })
 })
 

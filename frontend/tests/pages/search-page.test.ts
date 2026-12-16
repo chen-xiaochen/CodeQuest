@@ -2,6 +2,7 @@
  * WP30:search 页真实渲染(端点 mock)——结果行/平台徽标/难度/命中来源 chips/
  * 标签多选触发检索(AND 参数)/点击行发 nav:openProblem 桥消息/加载更多分页/
  * 空态与错误态。
+ * WP8:标签面板关键字过滤(零请求)/已选标签置顶 chips/平台下拉错误独立显示。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -325,5 +326,66 @@ describe('search page', () => {
     expect(wrapper.find('.filter-note').exists()).toBe(false)
     await wrapper.findAll('select')[1].setValue('TRIED')
     expect(wrapper.find('.filter-note').text()).toContain('已加载条目')
+  })
+
+  // -----------------------------------------------------------------
+  // WP8:标签面板关键字过滤 / 已选标签置顶 chips / 平台下拉错误独立显示
+  // -----------------------------------------------------------------
+
+  it('filters the tag panel by keyword without refetching', async () => {
+    mockSearch()
+    const wrapper = mount(SearchApp)
+    await flushPromises()
+    searchCalls = []
+
+    const filter = wrapper.find('input.tags__filter')
+    await filter.setValue('dp')
+    expect(wrapper.findAll('.tags__chip').length).toBe(1)
+    expect(wrapper.findAll('.tags__chip')[0].text()).toContain('dp')
+
+    await filter.setValue('zzz')
+    expect(wrapper.findAll('.tags__chip').length).toBe(0)
+    expect(wrapper.text()).toContain('无匹配标签')
+    // 纯前端过滤:零新检索请求
+    expect(searchCalls.length).toBe(0)
+  })
+
+  it('pins selected tags as removable chips above the panel list', async () => {
+    mockSearch()
+    const wrapper = mount(SearchApp)
+    await flushPromises()
+
+    await wrapper.findAll('.tags__chip')[0].trigger('click')
+    await flushPromises()
+
+    const pinned = wrapper.findAll('.tags__selected-chip')
+    expect(pinned.length).toBe(1)
+    expect(pinned[0].text()).toContain('dp')
+
+    await pinned[0].trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('.tags__selected-chip').exists()).toBe(false)
+    expect(wrapper.find('.tags__chip--on').exists()).toBe(false)
+  })
+
+  it('shows platform list failure next to the select instead of the results error area', async () => {
+    handler = (url) => {
+      if (url.startsWith('/api/platforms')) {
+        return { status: 500, body: { error: 'server-error', message: 'boom' } }
+      }
+      if (url.startsWith('/api/tags')) {
+        return { status: 200, body: { tags: [] } }
+      }
+      if (url.startsWith('/api/search')) {
+        return { status: 200, body: { offset: 0, limit: 50, total: 0, items: [], hasMore: false, tags: [] } }
+      }
+      return undefined
+    }
+    const wrapper = mount(SearchApp)
+    await flushPromises()
+
+    expect(wrapper.find('.filters__platform-error').text()).toContain('server-error')
+    expect(wrapper.find('.state--error').exists()).toBe(false)
   })
 })

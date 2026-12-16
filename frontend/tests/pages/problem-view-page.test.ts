@@ -39,6 +39,17 @@ describe('problem-view page', () => {
 
     expect(wrapper.find('.statement-header__title').text()).toContain('Two Sum')
     expect(wrapper.find('.diff-badge--easy').exists()).toBe(true)
+    // 2.5.0:header 拆 meta/actions 两行——meta 行含徽标/来源/计时角标
+    const meta = wrapper.find('.statement-header__meta')
+    expect(meta.exists()).toBe(true)
+    expect(meta.find('.statement-header__title').text()).toContain('Two Sum')
+    expect(meta.find('.diff-badge--easy').exists()).toBe(true)
+    expect(meta.find('.statement-header__source').text()).toBe('本地缓存')
+    expect(meta.find('.statement-header__timer').exists()).toBe(true)
+    // actions 行含主操作按钮与站外链接
+    const actions = wrapper.find('.statement-header__actions')
+    expect(actions.find('.statement-header__start').classes()).toContain('btn--primary')
+    expect(actions.find('a').attributes('href')).toBe('https://leetcode.com/problems/two-sum/')
     const statement = wrapper.find('.statement')
     expect(statement.exists()).toBe(true)
     expect(statement.find('p').text()).toContain('Given an array')

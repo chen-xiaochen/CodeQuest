@@ -495,10 +495,10 @@ describe('problems page', () => {
     const wrapper = mount(ProblemsApp)
     await flushPromises()
 
-    // 收纳:默认弹层关闭,首屏无平铺账号行;trigger 回显 已登录数/总数
+    // 收纳:默认弹层关闭,首屏无平铺账号行;trigger 回显 已登录数/总数(前置 user 图标)
     expect(wrapper.find('.accounts__item').exists()).toBe(false)
     const trigger = wrapper.find('.account-menu .cq-popover__trigger')
-    expect(trigger.text()).toContain('👤 账号 1/2')
+    expect(trigger.text()).toContain('账号 1/2')
 
     await trigger.trigger('click')
     expect(wrapper.findAll('.accounts__item').length).toBe(2)
@@ -549,10 +549,10 @@ describe('problems page', () => {
     const wrapper = mount(ProblemsApp)
     await flushPromises()
 
-    // WP78 工具栏行:平台下拉选项带登录徽标(✓),未登录平台照常可选可浏览
+    // WP78 工具栏行:平台下拉选项带登录文字标注,未登录平台照常可选可浏览
     const options = wrapper.findAll('select')[0].findAll('option')
-    expect(options[0].text()).toContain('✓')
-    expect(options[1].text()).not.toContain('✓')
+    expect(options[0].text()).toContain('已登录')
+    expect(options[1].text()).not.toContain('已登录')
   })
 
   it('sends auth:login when clicking the login button of a logged-out platform', async () => {
@@ -946,6 +946,29 @@ describe('problems page', () => {
     const last = listCalls[listCalls.length - 1]
     expect(last).toContain('platform=leetcodecn')
     expect(last).not.toContain('favorite=')
+  })
+
+  // 切平台静默重置筛选:有非默认项被清时 filter-note 说明原因;无被清项不出提示
+  it('notes that switching platforms reset the filters only when something was cleared', async () => {
+    handler = favoriteAwareHandler()
+    const wrapper = mount(ProblemsApp)
+    await flushPromises()
+
+    // 默认无筛选:切平台没有需要说明的被清项,不出提示
+    await wrapper.findAll('select')[0].setValue('leetcode')
+    await flushPromises()
+    expect(wrapper.find('.filter-note').exists()).toBe(false)
+
+    // 选题单后切平台:题单被静默清掉 → filter-note 追加重置说明
+    await wrapper.find('.filter-bar__favorite select').setValue('top-100-liked')
+    await flushPromises()
+    await wrapper.findAll('select')[0].setValue('leetcodecn')
+    await flushPromises()
+
+    const note = wrapper.find('.filter-note')
+    expect(note.exists()).toBe(true)
+    expect(note.text()).toContain('已切换平台,筛选条件已重置')
+    wrapper.unmount()
   })
 
   // -----------------------------------------------------------------

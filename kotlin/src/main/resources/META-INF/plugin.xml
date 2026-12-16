@@ -10,10 +10,18 @@
 
     <!-- 1.9.0:首次上架 JetBrains Marketplace;完整历史见 CHANGELOG.md -->
     <change-notes><![CDATA[
-    2.0.1 - Fix: tool window pages (statement, problems, contests,
-    stats, test cases, submissions) now follow the IDE theme. Inside
-    JCEF the system color scheme was used instead of the IDE theme,
-    so pages rendered white while the IDE was in dark mode.
+    2.5.0 - Major UX overhaul. Unified icon system (a new CqIcon
+    component with 16 inline SVG icons replaces all text-character
+    and emoji icons; each of the 7 tool window tabs now has its own
+    semantic icon). Accent color is now reserved for interactive
+    emphasis only, content text follows the theme foreground, and
+    badge contrast meets WCAG AA in dark themes. AI Tutor now starts
+    analysis with one click right on the problem statement page,
+    shows a toast when ready, and auto-expands layer 1 (1/8 start).
+    Async feedback everywhere: copy success/failure toasts, bridge
+    timeout auto-reset, two-step delete confirmation, submit and
+    start-coding success toasts. Submissions page adds a link back
+    to the problem statement for a closed loop workflow.
 
     See CHANGELOG.md for the complete version history.
     ]]></change-notes>

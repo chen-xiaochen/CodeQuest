@@ -21,8 +21,26 @@
 .statement h5,
 .statement h6 {
   margin: 1.2em 0 0.5em;
-  font-size: 1.05em;
   font-weight: 650;
+}
+
+/* 温和阶梯:恢复长文章节层级感(h4 起回到接近正文) */
+.statement h1 {
+  font-size: 1.3em;
+}
+
+.statement h2 {
+  font-size: 1.2em;
+}
+
+.statement h3 {
+  font-size: 1.1em;
+}
+
+.statement h4,
+.statement h5,
+.statement h6 {
+  font-size: 1.05em;
 }
 
 .statement p {

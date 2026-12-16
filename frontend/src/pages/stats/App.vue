@@ -6,11 +6,14 @@
  * WP64(1.7.0 F2):站内历史区——已同步条数(remoteSyncedCount)+「同步历史」
  * 按钮(POST /api/submissions/sync 所选平台;成功/失败 toast,进行中防重入,
  * 完成后重拉统计)。
+ * WP8(2.5.0):同步区独立渲染(统计加载失败不受牵连,自带重试);同步平台
+ * 下拉限定 LC 系(isLeetCodeFamily);日期/月份标签统一中文短日期格式。
  */
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import AppShell from '../../components/AppShell.vue'
 import { TOPIC_SUBMISSION_UPDATED, cqBridge } from '../../bridge/cq-bridge'
 import { describeError, fetchPlatforms, syncSubmissions, type PlatformSummary } from '../../lib/api'
+import { isLeetCodeFamily } from '../problems/platformGate'
 import { fetchStats, type StatsResult } from './stats-api'
 
 const bridge = cqBridge()
@@ -24,7 +27,11 @@ const error = ref('')
 // ---------------------------------------------------------------------------
 
 const platforms = ref<PlatformSummary[]>([])
-/** 同步目标平台(默认 leetcode,无则首项;站内历史目前仅 LC 系支持)。 */
+/** 同步目标平台:仅 LC 系(站内历史同步只支持力扣家族)。 */
+const syncPlatforms = computed(() =>
+  platforms.value.filter((entry) => isLeetCodeFamily(entry.id)),
+)
+/** 同步目标平台(默认 leetcode,无则 LC 系首项)。 */
 const syncPlatform = ref('')
 const syncing = ref(false)
 const syncNotice = ref('')
@@ -46,8 +53,9 @@ function showSyncNotice(kind: 'ok' | 'error', text: string): void {
 async function loadPlatforms(): Promise<void> {
   try {
     platforms.value = await fetchPlatforms()
+    const lc = syncPlatforms.value
     syncPlatform.value =
-      platforms.value.find((entry) => entry.id === 'leetcode')?.id ?? platforms.value[0]?.id ?? ''
+      lc.find((entry) => entry.id === 'leetcode')?.id ?? lc[0]?.id ?? ''
   } catch {
     platforms.value = []
   }
@@ -124,6 +132,12 @@ function heatLevel(count: number): number {
   return 4
 }
 
+/** ISO 日期 → 中文短日期「8月18日」(UTC 解析防时区漂移,与月份标签同风格)。 */
+function formatDay(iso: string): string {
+  const utc = new Date(`${iso}T00:00:00Z`)
+  return `${utc.getUTCMonth() + 1}月${utc.getUTCDate()}日`
+}
+
 interface HeatCell {
   date: string
   count: number
@@ -150,7 +164,7 @@ const heatCells = computed<HeatCell[]>(() =>
     date: day.date,
     count: day.count,
     level: heatLevel(day.count),
-    title: `${day.date}：${day.count} 次提交`,
+    title: `${formatDay(day.date)}：${day.count} 次提交`,
   })),
 )
 
@@ -179,7 +193,7 @@ const monthLabels = computed<MonthLabel[]>(() => {
 const heatRange = computed(() => {
   const cells = heatCells.value
   if (cells.length === 0) return ''
-  return `${cells[0].date} – ${cells[cells.length - 1].date}`
+  return `${formatDay(cells[0].date)} – ${formatDay(cells[cells.length - 1].date)}`
 })
 
 // ---------------------------------------------------------------------------
@@ -193,13 +207,13 @@ const trendHeight = (count: number): string => `${Math.round((count / trendMax.v
 
 <template>
   <AppShell title="统计">
-    <!-- WP64:站内历史同步区(统计加载后常驻,空库态也可同步;自含 v-if 不入下方状态链) -->
-    <section v-if="stats" class="remote-sync" aria-label="站内提交历史">
+    <!-- WP64:站内历史同步区——独立渲染,不依赖统计加载成败;失败时自带重试重拉统计 -->
+    <section class="remote-sync" aria-label="站内提交历史">
       <span class="remote-sync__count">
-        站内历史:已同步 {{ stats.remoteSyncedCount ?? 0 }} 条
+        站内历史:已同步 {{ stats?.remoteSyncedCount ?? 0 }} 条
       </span>
-      <select v-if="platforms.length > 0" v-model="syncPlatform" aria-label="同步平台">
-        <option v-for="entry in platforms" :key="entry.id" :value="entry.id">
+      <select v-if="syncPlatforms.length > 0" v-model="syncPlatform" aria-label="同步平台">
+        <option v-for="entry in syncPlatforms" :key="entry.id" :value="entry.id">
           {{ entry.displayName }}
         </option>
       </select>
@@ -211,11 +225,12 @@ const trendHeight = (count: number): string => `${Math.round((count / trendMax.v
       >
         {{ syncing ? '同步中…' : '同步历史' }}
       </button>
+      <button v-if="error" type="button" class="state__retry" @click="reload">重试</button>
     </section>
     <p
       v-if="syncNotice"
-      class="remote-sync__toast"
-      :class="`remote-sync__toast--${syncNoticeKind}`"
+      class="toast"
+      :class="`toast--${syncNoticeKind}`"
       role="status"
     >
       {{ syncNotice }}
@@ -297,7 +312,7 @@ const trendHeight = (count: number): string => `${Math.round((count / trendMax.v
             </div>
           </div>
         </div>
-        <div class="heatmap__legend heat-palette">
+        <div class="heatmap__legend">
           <span class="heatmap__legend-label">少</span>
           <span class="heat-cell heat-cell--l0" />
           <span class="heat-cell heat-cell--l1" />
@@ -324,8 +339,8 @@ const trendHeight = (count: number): string => `${Math.round((count / trendMax.v
           />
         </div>
         <div class="trend__axis">
-          <span>{{ trendBars[0]?.date }}</span>
-          <span>{{ trendBars[trendBars.length - 1]?.date }}</span>
+          <span>{{ trendBars[0] ? formatDay(trendBars[0].date) : '' }}</span>
+          <span>{{ trendBars[trendBars.length - 1] ? formatDay(trendBars[trendBars.length - 1].date) : '' }}</span>
         </div>
       </section>
     </template>
@@ -399,10 +414,6 @@ const trendHeight = (count: number): string => `${Math.round((count / trendMax.v
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 12px 14px;
-  border: 1px solid var(--cq-border);
-  border-radius: 8px;
-  background: var(--cq-panel);
 }
 
 .card__label {
@@ -449,24 +460,7 @@ const trendHeight = (count: number): string => `${Math.round((count / trendMax.v
   font-variant-numeric: tabular-nums;
 }
 
-/* ---- 热力图色阶(亮色 = GitHub 绿阶;暗色经 [data-theme='dark'] 覆盖) ----
-   两套都挂全局:亮色日格不在 .heat-palette 图例内,挂类上会取不到变量变全透明 */
-
-:global(:root) {
-  --cq-heat-0: #ebedf0;
-  --cq-heat-1: #9be9a8;
-  --cq-heat-2: #40c463;
-  --cq-heat-3: #30a14e;
-  --cq-heat-4: #216e39;
-}
-
-:global([data-theme='dark']) .heat-palette {
-  --cq-heat-0: #2b2d30;
-  --cq-heat-1: #0e4429;
-  --cq-heat-2: #006d32;
-  --cq-heat-3: #26a641;
-  --cq-heat-4: #39d353;
-}
+/* ---- 热力图色阶:五档变量挂全局 theme.css(--cq-heat-0..4,带 --jb-* 回退) ---- */
 
 .heat-cell--l0 {
   background: var(--cq-heat-0);
@@ -513,7 +507,8 @@ const trendHeight = (count: number): string => `${Math.round((count / trendMax.v
   grid-template-rows: repeat(7, 13px);
   gap: 3px;
   padding-top: 17px; /* 月份行 14px + 间距 3px */
-  font-size: 9px;
+  font-size: 11px;
+  line-height: 13px; /* 行高对齐日格 13px,11px 字垂直居中不溢行 */
   color: var(--cq-muted);
 }
 
@@ -532,7 +527,7 @@ const trendHeight = (count: number): string => `${Math.round((count / trendMax.v
 }
 
 .heatmap__month {
-  font-size: 10px;
+  font-size: 11px;
   color: var(--cq-muted);
   white-space: nowrap;
 }
@@ -553,7 +548,7 @@ const trendHeight = (count: number): string => `${Math.round((count / trendMax.v
 }
 
 .heatmap__legend-label {
-  font-size: 10px;
+  font-size: 11px;
   color: var(--cq-muted);
   margin: 0 2px;
 }
@@ -574,7 +569,7 @@ const trendHeight = (count: number): string => `${Math.round((count / trendMax.v
   min-height: 2px;
   border-radius: 2px 2px 0 0;
   background: var(--cq-accent);
-  opacity: 0.85;
+  opacity: 0.65;
 }
 
 .trend__bar:hover {
@@ -585,7 +580,7 @@ const trendHeight = (count: number): string => `${Math.round((count / trendMax.v
   display: flex;
   justify-content: space-between;
   margin-top: 4px;
-  font-size: 10px;
+  font-size: 11px;
   color: var(--cq-muted);
   font-variant-numeric: tabular-nums;
 }

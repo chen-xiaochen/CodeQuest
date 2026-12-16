@@ -154,7 +154,7 @@ function tagCount(): number {
 
 function tagLabel(): string {
   const count = tagCount()
-  return count > 0 ? `知识点 (${count})✓` : '知识点'
+  return count > 0 ? `知识点 (已选 ${count})` : '知识点'
 }
 
 /** 知识点 chip 切换(数组共享引用,splice/push 后父组件 reload)。 */
@@ -263,11 +263,7 @@ function toggleTag(slug: string): void {
 
     <!-- WP78:排序正式下拉(题号/难度带 sortBy 重拉;评分档本地;题单/公司模式禁用档) -->
     <label class="filter-bar__field filter-bar__sort">
-      <select
-        :value="sortMode"
-        :title="sortMode === 'rating-asc' || sortMode === 'rating-desc' ? '评分排序仅对已加载条目生效' : undefined"
-        @change="onSortChange"
-      >
+      <select :value="sortMode" @change="onSortChange">
         <option
           v-for="[value, label] in SORT_OPTIONS"
           :key="value"
@@ -277,6 +273,13 @@ function toggleTag(slug: string): void {
           {{ label }}
         </option>
       </select>
+      <!-- 评分档(本地排序)选中时:下拉下方常驻小字提示,不再只靠 hover title -->
+      <span
+        v-if="sortMode === 'rating-asc' || sortMode === 'rating-desc'"
+        class="filter-bar__sort-note"
+      >
+        仅对已加载条目生效
+      </span>
     </label>
 
     <!-- 尾部插槽:由父组件挂载评分设置弹层 -->
@@ -315,6 +318,12 @@ function toggleTag(slug: string): void {
 
 .filter-bar__label {
   font-size: 11px;
+}
+
+/* 评分排序档(本地)选中:下拉下方常驻 11px 小字提示 */
+.filter-bar__sort-note {
+  font-size: 11px;
+  color: var(--cq-muted);
 }
 
 /* 知识点弹层:chips 进滚动容器 */

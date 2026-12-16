@@ -5,7 +5,8 @@
  * → `GET /api/testcases` 列表(输入/期望/来源徽标:平台样例|手动)→ 行内编辑
  * (点行展开输入/期望 textarea + 保存/删除)+「新增用例」(POST /api/testcases);
  * 工具栏「提交测试」「全示例测试」「提交」三键经桥 `testrun:run` / `submission:submit`
- * 发起(Kotlin 侧按 challengeId 取入口文件),`challenge:busy` 期间置灰。
+ * 发起(Kotlin 侧按 challengeId 取入口文件),`challenge:busy` 期间置灰——置忙挂
+ * 60s 超时兜底(结果/终态推送丢失时自动复位+toast);删除两步确认(5s 内再点才执行)。
  *
  * 底部「云端测试结果」区:Kotlin 侧 CloudTestCoordinator 经桥 `testrun:result`
  * 推送(X/Y 汇总 + 每用例输入/期望/实际/通过标记;CE/RE 以全文区替代表格);
@@ -14,6 +15,7 @@
  */
 import { onMounted, onUnmounted, ref } from 'vue'
 import AppShell from '../../components/AppShell.vue'
+import CqIcon from '../../components/CqIcon.vue'
 import {
   TOPIC_CHALLENGE_BUSY,
   TOPIC_SUBMISSION_SUBMIT,
@@ -80,6 +82,7 @@ const editError = ref('')
 
 function startEdit(item: TestCaseItem): void {
   if (saving.value) return
+  resetConfirming()
   editing.value = editing.value === item.id ? null : item.id
   draftInput.value = item.input
   draftExpected.value = item.expected
@@ -88,6 +91,7 @@ function startEdit(item: TestCaseItem): void {
 
 function startCreate(): void {
   if (!challengeId.value || saving.value) return
+  resetConfirming()
   editing.value = 'new'
   draftInput.value = ''
   draftExpected.value = ''
@@ -96,12 +100,14 @@ function startCreate(): void {
 
 function cancelEdit(): void {
   if (saving.value) return
+  resetConfirming()
   editing.value = null
   editError.value = ''
 }
 
 async function saveEdit(): Promise<void> {
   if (editing.value == null || saving.value) return
+  resetConfirming()
   saving.value = true
   editError.value = ''
   try {
@@ -127,6 +133,34 @@ async function saveEdit(): Promise<void> {
   }
 }
 
+// ---------------------------------------------------------------------------
+// 两步确认删除:点「删除」→「确认删除?」,5s 内再点才执行;点其他处/超时还原
+// ---------------------------------------------------------------------------
+
+/** 待二次确认的用例 id(同 editing 模式,平台样例与手动用例同规则)。 */
+const confirmingId = ref<string | null>(null)
+let confirmTimer: ReturnType<typeof setTimeout> | null = null
+
+function resetConfirming(): void {
+  confirmingId.value = null
+  if (confirmTimer !== null) {
+    clearTimeout(confirmTimer)
+    confirmTimer = null
+  }
+}
+
+function requestRemove(id: string): void {
+  if (saving.value) return
+  if (confirmingId.value === id) {
+    resetConfirming()
+    void removeCase(id)
+    return
+  }
+  resetConfirming()
+  confirmingId.value = id
+  confirmTimer = setTimeout(resetConfirming, 5000)
+}
+
 async function removeCase(id: string): Promise<void> {
   if (saving.value) return
   saving.value = true
@@ -142,10 +176,11 @@ async function removeCase(id: string): Promise<void> {
   }
 }
 
-/** 行摘要(多行输入取首行,空输入显示占位)。 */
+/** 行摘要(多行取首行并追加「(N 行)」标记,空文本显示占位)。 */
 function firstLine(text: string): string {
   const line = text.split('\n')[0]?.trim() ?? ''
-  return line === '' ? '(空)' : line
+  const head = line === '' ? '(空)' : line
+  return text.includes('\n') ? `${head}（${text.split('\n').length} 行）` : head
 }
 
 function sourceLabel(source: TestCaseItem['source']): string {
@@ -187,6 +222,7 @@ function handleTestRunResult(payload: unknown): void {
   if (!challengeId.value) adoptChallengeId(data.challengeId)
   result.value = data
   busyTest.value = false
+  clearBusyTimeout('test')
 }
 
 // ---------------------------------------------------------------------------
@@ -195,6 +231,46 @@ function handleTestRunResult(payload: unknown): void {
 
 const busyTest = ref(false)
 const busySubmit = ref(false)
+
+// busy 60s 超时兜底:置忙即挂钟(经 handleBusy 覆盖本页发起/他处发起全部路径),
+// 结果(testrun:result)或终态(challenge:busy running=false)推送清掉;超时自动复位+toast。
+const BUSY_TIMEOUT_MS = 60_000
+const busyTimers: Record<'test' | 'submit', ReturnType<typeof setTimeout> | null> = {
+  test: null,
+  submit: null,
+}
+
+function armBusyTimeout(kind: 'test' | 'submit'): void {
+  clearBusyTimeout(kind)
+  busyTimers[kind] = setTimeout(() => {
+    busyTimers[kind] = null
+    if (kind === 'test') busyTest.value = false
+    else busySubmit.value = false
+    showNotice('等待云端结果超时，请稍后刷新', 'error')
+  }, BUSY_TIMEOUT_MS)
+}
+
+function clearBusyTimeout(kind: 'test' | 'submit'): void {
+  if (busyTimers[kind] !== null) {
+    clearTimeout(busyTimers[kind]!)
+    busyTimers[kind] = null
+  }
+}
+
+/** 页内 toast(4s 自动消失;theme.css .toast/.toast--ok/.toast--error 基元)。 */
+const notice = ref('')
+const noticeKind = ref<'ok' | 'error'>('ok')
+let noticeTimer: ReturnType<typeof setTimeout> | null = null
+
+function showNotice(message: string, kind: 'ok' | 'error'): void {
+  notice.value = message
+  noticeKind.value = kind
+  if (noticeTimer !== null) clearTimeout(noticeTimer)
+  noticeTimer = setTimeout(() => {
+    notice.value = ''
+    noticeTimer = null
+  }, 4000)
+}
 
 function runTest(mode: 'cases' | 'examples'): void {
   if (!challengeId.value || busyTest.value) return
@@ -216,8 +292,15 @@ interface BusyPayload {
 function handleBusy(payload: unknown): void {
   const data = payload as BusyPayload | null
   if (!data || (data.challengeId != null && data.challengeId !== challengeId.value)) return
-  if (data.kind === 'test') busyTest.value = data.running
-  else if (data.kind === 'submit') busySubmit.value = data.running
+  if (data.kind === 'test') {
+    busyTest.value = data.running
+  } else if (data.kind === 'submit') {
+    // busy true→false 的终态推送即提交成功信号(超时兜底路径不走此分支,不 toast)
+    if (busySubmit.value && !data.running) showNotice('已提交，结果将出现在提交记录', 'ok')
+    busySubmit.value = data.running
+  }
+  if (data.running) armBusyTimeout(data.kind)
+  else clearBusyTimeout(data.kind)
 }
 
 // 卸载时清掉桥就绪轮询定时器,避免组件销毁后回调继续访问 window
@@ -252,6 +335,13 @@ onUnmounted(() => {
     clearTimeout(readyTimer)
     readyTimer = null
   }
+  resetConfirming()
+  if (noticeTimer !== null) {
+    clearTimeout(noticeTimer)
+    noticeTimer = null
+  }
+  clearBusyTimeout('test')
+  clearBusyTimeout('submit')
   offResult?.()
   offResult = null
   offBusy?.()
@@ -271,16 +361,44 @@ onUnmounted(() => {
         新增用例
       </button>
       <span v-if="challengeId" class="toolbar__count">{{ items.length }} 条</span>
-      <button type="button" class="btn" :disabled="!challengeId || busyTest" @click="runTest('cases')">
-        {{ busyTest ? '测试中…' : '提交测试' }}
+      <button
+        type="button"
+        class="btn"
+        title="用当前用例跑云端测试"
+        :disabled="!challengeId || busyTest"
+        @click="runTest('cases')"
+      >
+        <CqIcon name="run" /> {{ busyTest ? '测试中…' : '提交测试' }}
       </button>
-      <button type="button" class="btn" :disabled="!challengeId || busyTest" @click="runTest('examples')">
-        全示例测试
+      <button
+        type="button"
+        class="btn"
+        title="用题面全部示例跑云端测试"
+        :disabled="!challengeId || busyTest"
+        @click="runTest('examples')"
+      >
+        <CqIcon name="run" /> 全示例测试
       </button>
-      <button type="button" class="btn btn--primary" :disabled="!challengeId || busySubmit" @click="submit">
-        {{ busySubmit ? '提交中…' : '提交' }}
+      <button
+        type="button"
+        class="btn btn--primary"
+        title="提交到平台评测"
+        :disabled="!challengeId || busySubmit"
+        @click="submit"
+      >
+        <CqIcon name="upload" /> {{ busySubmit ? '提交中…' : '提交' }}
       </button>
     </div>
+
+    <!-- 2.5.0:提交成功/busy 超时兜底 toast(4s 自动消失) -->
+    <p
+      v-if="notice"
+      class="toast"
+      :class="noticeKind === 'error' ? 'toast--error' : 'toast--ok'"
+      role="status"
+    >
+      {{ notice }}
+    </p>
 
     <p v-if="!challengeId" class="state">
       还没有选中的挑战——先在「题面」页打开题目并点击「一键开刷」,再回到本页管理测试用例。
@@ -337,8 +455,8 @@ onUnmounted(() => {
               <button type="button" class="btn btn--primary" :disabled="saving" @click="saveEdit">
                 {{ saving ? '保存中…' : '保存' }}
               </button>
-              <button type="button" class="btn btn--danger" :disabled="saving" @click="removeCase(item.id)">
-                删除
+              <button type="button" class="btn btn--danger" :disabled="saving" @click="requestRemove(item.id)">
+                {{ confirmingId === item.id ? '确认删除？' : '删除' }}
               </button>
               <button type="button" class="btn" :disabled="saving" @click="cancelEdit">取消</button>
             </div>
@@ -490,9 +608,11 @@ onUnmounted(() => {
   white-space: nowrap;
 }
 
+/* 2.5.0:平台样例降为描边态(来源标注中性化,同 badge--user 形态靠文本区分) */
 .badge--platform {
-  background: var(--cq-accent);
-  color: #fff;
+  border: 1px solid var(--cq-border);
+  background: var(--cq-panel-raised);
+  color: var(--cq-muted);
 }
 
 .badge--user {
@@ -620,11 +740,11 @@ onUnmounted(() => {
 
 .mark--pass {
   background: var(--cq-success);
-  color: #fff;
+  color: var(--cq-bg);
 }
 
 .mark--fail {
   background: var(--cq-danger);
-  color: #fff;
+  color: var(--cq-bg);
 }
 </style>

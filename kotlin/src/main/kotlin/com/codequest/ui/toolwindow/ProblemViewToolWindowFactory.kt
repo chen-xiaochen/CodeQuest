@@ -51,10 +51,11 @@ class ProblemViewToolWindowFactory :
         val aiTutor = aiTutorTab(project)
 
         val tabs = JBTabbedPane()
-        tabs.addTab(PluginBundle.message(KEY_STATEMENT_TITLE), AllIcons.Nodes.Template, statement)
-        tabs.addTab(PluginBundle.message(KEY_TEST_CASES_TITLE), AllIcons.Nodes.Template, testCases.component)
-        tabs.addTab(PluginBundle.message(KEY_SUBMISSIONS_TITLE), AllIcons.Nodes.Template, submissions.component)
-        tabs.addTab(PluginBundle.message(KEY_AI_TUTOR_TITLE), AllIcons.Nodes.Template, aiTutor.component)
+        // WP2:四 tab 语义图标差异化(2026.2 实测存在的常量)
+        tabs.addTab(PluginBundle.message(KEY_STATEMENT_TITLE), AllIcons.Actions.Preview, statement)
+        tabs.addTab(PluginBundle.message(KEY_TEST_CASES_TITLE), AllIcons.Actions.RunAll, testCases.component)
+        tabs.addTab(PluginBundle.message(KEY_SUBMISSIONS_TITLE), AllIcons.Vcs.History, submissions.component)
+        tabs.addTab(PluginBundle.message(KEY_AI_TUTOR_TITLE), AllIcons.Actions.IntentionBulb, aiTutor.component)
         tabs.addChangeListener {
             when (tabs.selectedIndex) {
                 TEST_CASES_INDEX -> testCases.onTabSelected()
