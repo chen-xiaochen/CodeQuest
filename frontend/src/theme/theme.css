@@ -380,20 +380,6 @@ input:not([type='checkbox']):not([type='radio']) {
   color: var(--cq-danger);
 }
 
-/* ---- 忙碌动效基元:12px 圆环旋转(各页 pending 态复用,不引库) ---- */
-.cq-spinner {
-  display: inline-block;
-  flex: none;
-  width: 12px;
-  height: 12px;
-  border: 2px solid var(--cq-border);
-  border-top-color: var(--cq-accent);
-  border-radius: 50%;
-  animation: cq-spin 0.8s linear infinite;
-}
-
-@keyframes cq-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
+/* 2.5.0 曾加 .cq-spinner 无限 CSS 动画作 busy 指示——JCEF 在部分显卡驱动下
+   GPU 合成层崩溃整页变黑(真 Chromium 无此问题),2.5.1 移除:busy 态一律纯文案
+   (「AI 生成中…」等 + 按钮置灰),禁用持续性 CSS 动画。 */

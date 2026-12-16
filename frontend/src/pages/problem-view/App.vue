@@ -662,8 +662,7 @@ onUnmounted(() => {
             :aria-label="aiEntryLabel"
             @click="handleAiTutorClick"
           >
-            <span v-if="aiEntryState === 'generating'" class="cq-spinner" aria-hidden="true"></span>
-            <CqIcon v-else :name="aiEntryState === 'ready' ? 'check' : 'spark'" />
+            <CqIcon :name="aiEntryState === 'ready' ? 'check' : 'spark'" />
             {{ aiEntryLabel }}
           </button>
           <a

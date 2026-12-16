@@ -137,9 +137,9 @@ describe('problem-view AI tutor entry (2.5.0)', () => {
     await tutorBtn(wrapper).trigger('click')
     await flushPromises()
 
-    // generating:loading 文案 + spinner + 禁用;不发 ai:tutor:open
+    // generating:loading 文案 + spark 图标 + 禁用;不发 ai:tutor:open(2.5.1 去 spinner 动画——JCEF GPU 黑屏)
     expect(tutorBtn(wrapper).text()).toContain('AI 分析中…')
-    expect(tutorBtn(wrapper).find('.cq-spinner').exists()).toBe(true)
+    expect(tutorBtn(wrapper).find('.cq-icon--spark').exists()).toBe(true)
     expect(tutorBtn(wrapper).attributes('disabled')).toBeDefined()
     expect(sentMessages.find((m) => m.topic === 'ai:tutor:open')).toBeUndefined()
 

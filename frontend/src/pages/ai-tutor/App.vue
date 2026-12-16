@@ -232,12 +232,12 @@ onUnmounted(() => {
     <template v-else>
       <header class="tutor-header">
         <h1 class="tutor-header__title">AI 伴学</h1>
-        <!-- 2.5.0:生成/诊断 pending 时页头徽标位换「AI 生成中…」动效徽标 -->
+        <!-- 2.5.0:生成/诊断 pending 时页头徽标位换 busy 文案(2.5.1 去 spinner 动画——JCEF GPU 黑屏) -->
         <span v-if="pending" class="tutor-header__badge tutor-header__badge--busy">
-          <span class="cq-spinner" aria-hidden="true"></span>AI 生成中…
+          AI 生成中…
         </span>
         <span v-else-if="reviewPending" class="tutor-header__badge tutor-header__badge--busy">
-          <span class="cq-spinner" aria-hidden="true"></span>AI 诊断中…
+          AI 诊断中…
         </span>
         <span
           v-else-if="layers.length > 0"
